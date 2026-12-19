@@ -1,0 +1,154 @@
+import * as T from 'three'
+import type { Surface, TerrainQuery } from '../core/scene'
+
+type Mode = 'walk' | 'sit' | 'telescope'
+const eyeHeight = 1.62
+
+export class Walker {
+  readonly keys = new Set<string>()
+  moveX = 0
+  moveY = 0
+  yaw = 0
+  pitch = 0
+  mode: Mode = 'walk'
+
+  private feet = new T.Vector3()
+  private velocity = new T.Vector3()
+  private inAir = false
+  private stride = 0
+  private sway = 0
+  private fixedEye = new T.Vector3()
+  private savedYaw = 0
+  private savedPitch = 0
+
+  constructor(
+    private camera: T.PerspectiveCamera,
+    private terrain: TerrainQuery,
+    private step: (material: Surface, running: boolean) => void,
+  ) {
+    this.reset()
+  }
+
+  setTerrain(terrain: TerrainQuery) {
+    this.terrain = terrain
+    this.reset()
+  }
+
+  look(dx: number, dy: number) {
+    const sensitivity = this.mode === 'telescope' ? 0.00069 : 0.0021
+    this.yaw -= dx * sensitivity
+    this.pitch = T.MathUtils.clamp(this.pitch - dy * sensitivity, -1.49, 1.49)
+  }
+
+  jump() {
+    if (this.mode !== 'walk' || this.inAir) return
+    this.velocity.y = 3.45
+    this.inAir = true
+  }
+
+  reset() {
+    this.mode = 'walk'
+    this.clear()
+    const { x, y, z, yaw = 0, pitch = 0 } = this.terrain.spawn
+    this.feet.set(x, y, z)
+    this.inAir = false
+    this.yaw = yaw
+    this.pitch = pitch
+    this.savedYaw = yaw
+    this.savedPitch = pitch
+    this.update(0, 0)
+  }
+
+  clear() {
+    this.keys.clear()
+    this.moveX = this.moveY = 0
+    this.velocity.set(0, 0, 0)
+    this.sway = this.stride = 0
+  }
+
+  pose(mode: Exclude<Mode, 'walk'>, eye: T.Vector3, yaw: number, pitch: number) {
+    if (this.mode === 'walk') {
+      this.savedYaw = this.yaw
+      this.savedPitch = this.pitch
+    }
+    this.clear()
+    this.mode = mode
+    this.fixedEye.copy(eye)
+    this.yaw = yaw
+    this.pitch = pitch
+    this.update(0, 0)
+  }
+
+  stand() {
+    if (this.mode === 'walk') return
+    this.mode = 'walk'
+    this.yaw = this.savedYaw
+    this.pitch = this.savedPitch
+    this.feet.y = this.terrain.floor(this.feet.x, this.feet.z)
+    this.inAir = false
+    this.update(0, 0)
+  }
+
+  private advance(dt: number, vx: number, vz: number, running: boolean) {
+    const v = this.velocity
+    v.x = T.MathUtils.damp(v.x, vx, 15, dt)
+    v.z = T.MathUtils.damp(v.z, vz, 15, dt)
+    const p = this.feet
+    const x = p.x,
+      z = p.z
+    const nx = x + v.x * dt,
+      nz = z + v.z * dt
+    if (this.terrain.canWalk(nx, nz)) {
+      p.x = nx
+      p.z = nz
+    } else if (this.terrain.canWalk(nx, z)) {
+      p.x = nx
+    } else if (this.terrain.canWalk(x, nz)) {
+      p.z = nz
+    }
+
+    const base = this.terrain.floor(p.x, p.z)
+    if (this.inAir) {
+      p.y += v.y * dt - 5.9 * dt * dt
+      v.y -= 11.8 * dt
+      if (p.y <= base) {
+        this.inAir = false
+        v.y = 0
+        this.stride = 0
+        this.step(this.terrain.surface(p.x, p.z), running)
+      }
+    }
+    if (!this.inAir) p.y = base
+
+    const distance = this.inAir ? 0 : Math.hypot(p.x - x, p.z - z)
+    this.sway = T.MathUtils.damp(this.sway, Math.min(1.35, distance / dt / 2), 10, dt)
+    this.stride += distance / (running ? 1.24 : 0.94)
+    if (this.stride >= 1) {
+      this.stride -= 1
+      this.step(this.terrain.surface(p.x, p.z), running)
+    }
+  }
+
+  update(dt: number, time: number) {
+    const eye = this.camera.position
+    if (this.mode === 'walk') {
+      const right = this.moveX + Number(this.keys.has('KeyD')) - Number(this.keys.has('KeyA'))
+      const forward = this.moveY + Number(this.keys.has('KeyW')) - Number(this.keys.has('KeyS'))
+      const running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
+      const speed = (running ? 3.9 : 2.05) / Math.max(1, Math.hypot(right, forward))
+      const c = Math.cos(this.yaw),
+        s = Math.sin(this.yaw)
+      const vx = (right * c - forward * s) * speed
+      const vz = (-right * s - forward * c) * speed
+      const elapsed = Math.min(dt, 0.25)
+      const count = Math.ceil(elapsed * 60)
+      for (let i = 0; i < count; i++) this.advance(elapsed / count, vx, vz, running)
+      eye.copy(this.feet)
+      eye.y += eyeHeight - 0.017 * this.sway * Math.cos(this.stride * 2 * Math.PI)
+    } else {
+      eye.copy(this.fixedEye)
+      if (this.mode === 'sit') eye.y += Math.sin(time * 1.35) * 0.012
+    }
+    this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ')
+  }
+}

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#749f9a" />
+    <meta name="description" content="在海岬灯塔、雪夜小站、秋林庭院与云海风车之间自由漫步、听风与拍照。" />
+    <title>余白 · Margin</title>
+    <link rel="icon" type="image/svg+xml" href="./margin.svg" />
+    <link rel="preload" href="./margin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/src/ui/style.css" />
+  </head>
+  <body>
+    <canvas id="island" aria-label="余白漫步画布"></canvas>
+    <div id="veil" aria-hidden="true"></div>
+    <section id="intro" class="screen">
+      <div class="cover">
+        <h1 aria-label="余白 · Margin"><span>余白</span><small><i> · </i>Margin</small></h1>
+        <button class="primary" id="enter" disabled>
+          进入漫步
+          <svg width="23" height="14" viewBox="0 0 23 14" fill="none" stroke="currentColor" aria-hidden="true"><path d="M0 7h21m-6-6 6 6-6 6"/></svg>
+        </button>
+        <nav id="places" class="places" aria-label="选择地点"></nav>
+        <p id="subtitle" class="subtitle"></p>
+        <p role="alert" id="error" hidden></p>
+      </div>
+    </section>
+    <div id="hud" hidden>
+      <div id="keys">
+        <button data-code="KeyC"><kbd>C</kbd>拍照</button>
+        <button data-code="KeyP"><kbd>P</kbd>相册</button>
+        <button data-code="KeyT"><kbd>T</kbd>天色</button>
+        <button data-code="Escape"><kbd>ESC</kbd>暂停</button>
+      </div>
+      <div id="scope" hidden><button data-code="Minus">−</button><span>滚轮变焦</span><button data-code="Equal">＋</button></div>
+      <button id="action" data-code="KeyE" hidden><kbd>E</kbd><span></span></button>
+      <div id="stick"><i></i></div>
+    </div>
+    <section class="screen" id="pause" hidden>
+      <div class="menu">
+        <h2 id="pause-title">漫步暂停</h2>
+        <div id="pause-places" class="places pause-places" role="group" aria-label="切换地点"></div>
+        <dl>
+          <div><dt>W A S D</dt><dd>漫步</dd></div>
+          <div><dt>Shift</dt><dd>轻跑</dd></div>
+          <div><dt>空格</dt><dd>轻跳</dd></div>
+          <div><dt>E</dt><dd>近处互动</dd></div>
+          <div><dt>C</dt><dd>胶片相机</dd></div>
+          <div><dt>Q</dt><dd>切换滤镜</dd></div>
+          <div><dt>左键 / F</dt><dd>拍照</dd></div>
+          <div><dt>滚轮</dt><dd>变焦</dd></div>
+          <div><dt>P</dt><dd>本地相册</dd></div>
+          <div><dt>T</dt><dd>切换天色</dd></div>
+        </dl>
+        <button class="primary" id="resume">继续漫步</button>
+        <div class="settings"><button id="mute">声音开</button><button id="return">回到栈道</button></div>
+      </div>
+    </section>
+    <section class="screen" id="paper" hidden>
+      <button aria-label="合上纸条" id="fold"><span></span><small>合上纸条</small></button>
+    </section>
+    <div role="status" id="toast"></div>
+    <noscript>请在浏览器中启用 JavaScript。</noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

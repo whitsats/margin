@@ -1,0 +1,533 @@
+import * as T from 'three'
+import { buildMountainRange, buildOrganicStonePath, type ColliderSet } from '../../core/craft'
+import type { Surface } from '../../core/scene'
+import { Batch, clamp, mix, random, smooth, type XYZ } from '../../core/shapes'
+import { buildGinkgoTree, buildMapleTree, buildSpruceTree } from '../../core/trees'
+
+export const waterY = 3.55
+
+export function pathX(z: number): number {
+  if (z <= 5.2) return 0
+  if (z >= 25.5) return 0
+  const t = clamp((z - 5.2) / 20.3)
+  return -2.1 * Math.sin(t * Math.PI) * smooth(0, 0.35, t)
+}
+
+/** Upper north hillside maple trail winding from behind the pavilion (z=-17) up to overlook (z=-52). */
+export function upperTrailX(z: number): number {
+  const t = clamp((-17 - z) / 35)
+  return -11.5 * Math.sin(t * Math.PI * 0.85) + 4.5 * smooth(0.45, 1, t)
+}
+
+export function pondRadius(x: number, z: number): number {
+  const ang = Math.atan2(z + 2.5, x)
+  const wobble = 1 + 0.06 * Math.sin(ang * 3 + 0.5) + 0.04 * Math.cos(ang * 5 - 0.8)
+  return Math.hypot(x / (9.5 * wobble), (z + 2.5) / (6.7 * wobble))
+}
+
+export function inPond(x: number, z: number): boolean {
+  return pondRadius(x, z) < 0.99
+}
+
+export function onBridge(x: number, z: number): boolean {
+  return Math.abs(x) <= 1.75 && z >= -7.4 && z <= 4.7
+}
+
+export function onPavilion(x: number, z: number): boolean {
+  return Math.abs(x) <= 4.5 && z >= -16.0 && z <= -8.6
+}
+
+export function onPavilionSteps(x: number, z: number): boolean {
+  return Math.abs(x) <= 1.85 && z > -8.6 && z < -7.4
+}
+
+export function bridgeHeight(z: number): number {
+  const t = clamp((z - -7.4) / (4.7 - -7.4))
+  return 4.02 + Math.sin(t * Math.PI) * 0.72
+}
+
+function rawLand(x: number, z: number): number {
+  // Spacious ~120m x 130m autumn mountain estate with natural rolling terrain!
+  const southBase = mix(4.0, 1.85, smooth(7.5, 25.5, z))
+  // Gentle climb up the northern maple hillside behind the pavilion (z = -18 -> -56) from y=4 up to y=15.5!
+  const northClimb = smooth(-17.5, -52, z) * 11.5
+  const base = southBase + northClimb
+
+  // Wide walkable basin (~58m radius) transitioning smoothly into steep rocky autumn mountainsides.
+  const dOuter = Math.hypot(x / 58, (z + 8) / 66)
+  const outerWall =
+    smooth(0.84, 1.38, dOuter) * (34 + 9 * Math.sin(x * 0.07 + z * 0.06) + 6 * Math.cos(x * 0.1 - z * 0.09))
+
+  // Gentle walkable hills in the outer east/west maple groves so roaming feels lush and organic.
+  const groveHills =
+    smooth(16, 46, Math.hypot(x, z + 2)) *
+    (5.2 + 3.2 * Math.sin(x * 0.09 + z * 0.08) + 2.4 * Math.cos(z * 0.11 - x * 0.07))
+  const ripples =
+    0.65 * Math.sin(x * 0.16 + z * 0.13) +
+    0.38 * Math.cos(z * 0.22 - x * 0.19) +
+    0.18 * Math.sin(x * 0.38 - z * 0.34)
+
+  const southPathFlat = z > 4.5 && z < 36 ? 1 - smooth(2.6, 7.5, Math.abs(x - pathX(z))) : 0
+  const northPathFlat = z < -16.5 && z > -55 ? 1 - smooth(2.5, 7.0, Math.abs(x - upperTrailX(z))) : 0
+  const gardenFlat = smooth(18, 12.5, Math.hypot(x, z + 2.5))
+  const overlookFlat = smooth(10.5, 6.0, Math.hypot(x - upperTrailX(-50), z + 50))
+  const flatMask = Math.max(gardenFlat, southPathFlat * 0.92, northPathFlat * 0.92, overlookFlat * 0.95)
+
+  let y = base + (groveHills + ripples) * (1 - flatMask) + outerWall
+
+  // Carve the organic pond basin below waterY = 3.55.
+  const pr = pondRadius(x, z)
+  const basin = smooth(1.12, 0.78, pr)
+  y = mix(y, 2.45 + 0.22 * Math.sin(x * 0.55 + z * 0.42), basin)
+
+  // Keep tea pavilion terrace & upper overlook cleanly graded.
+  y = mix(y, 4.0, smooth(9.2, 5.8, Math.hypot(x, z + 12.6)))
+  y = mix(y, 15.2, overlookFlat)
+  return y
+}
+
+const edge = 116
+const size = edge * 2 + 1
+const heights = new Float32Array(size * size)
+for (let i = 0; i < size * size; i++) {
+  heights[i] = rawLand((i % size) - edge, Math.floor(i / size) - edge)
+}
+
+export function ground(x: number, z: number): number {
+  if (Math.max(Math.abs(x), Math.abs(z)) >= edge) return 22
+  const i = Math.floor(x)
+  const j = Math.floor(z)
+  const u = x - i
+  const v = z - j
+  const k = (j + edge) * size + i + edge
+  return u + v < 1
+    ? heights[k] * (1 - u - v) + heights[k + 1] * u + heights[k + size] * v
+    : heights[k + 1] * (1 - v) + heights[k + size] * (1 - u) + heights[k + size + 1] * (u + v - 1)
+}
+
+export function floor(x: number, z: number): number {
+  if (onBridge(x, z)) return bridgeHeight(z)
+  if (onPavilion(x, z)) return 4.28
+  if (onPavilionSteps(x, z)) {
+    const t = clamp((z - -8.6) / 1.2)
+    return mix(4.28, 4.02, t)
+  }
+  return ground(x, z)
+}
+
+export function surface(x: number, z: number): Surface {
+  if (onBridge(x, z) || onPavilion(x, z)) return 'wood'
+  if (onPavilionSteps(x, z)) return 'stone'
+  if (z >= 4.4 && z <= 34 && Math.abs(x - pathX(z)) < 2.2) return 'stone'
+  if (z <= -17 && z >= -53 && Math.abs(x - upperTrailX(z)) < 2.2) return 'stone'
+  if (pondRadius(x, z) < 1.5 && pondRadius(x, z) >= 0.99) return 'gravel'
+  return 'grass'
+}
+
+function makeWindMat(clock: { value: number }, flowers = false) {
+  const mat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.clock = clock
+    shader.vertexShader =
+      'uniform float clock;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `
+      #include <begin_vertex>
+      vec3 root = instanceMatrix[3].xyz;
+      float phase = dot(root.xz, vec2(.65, .48));
+      float breeze = sin(phase - clock * 1.65) + .35 * cos(clock * 2.5 - phase * 2.1);
+      transformed.x += position.y * position.y * breeze * ${flowers ? '.07' : '.16'};
+      transformed.z += position.y * .05 * sin(phase - clock * 1.5);
+    `,
+      )
+    if (flowers) {
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <color_vertex>',
+        '#include <color_vertex>\n if (color.b < .999) vColor.xyz = color;',
+      )
+    }
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_begin>',
+      '#include <normal_fragment_begin>\n normal *= faceDirection;',
+    )
+  }
+  mat.customProgramCacheKey = () => (flowers ? 'courtyard-flowers' : 'courtyard-grass')
+  return mat
+}
+
+function mossBlades(count: number) {
+  const b = new Batch(),
+    rnd = random(44)
+  for (let i = 0; i < count; i++) {
+    const x = (rnd() - 0.5) * 0.85,
+      z = (rnd() - 0.5) * 0.85
+    const a = rnd() * 6.28,
+      dx = Math.sin(a) * 0.052,
+      dz = Math.cos(a) * 0.052
+    const h = 0.45 + rnd() * 0.52
+    const l: XYZ = [x - dx, -0.1, z - dz],
+      r: XYZ = [x + dx, -0.1, z + dz]
+    const m: XYZ = [x + dx * 1.1, h * 0.55, z + dz],
+      top: XYZ = [x + 0.07 + x * 0.36, h, z + z * 0.36]
+    b.face(0xffffff, l, r, m)
+    b.face(0xffffff, l, m, top)
+    for (let k = 0; k < 6; k++) {
+      const t = [0.36, 0.36, 0.94, 0.36, 0.94, 1.38][k]
+      b.colors.splice(b.colors.length - 18 + k * 3, 3, t, t, 0.78 * t)
+    }
+  }
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute(b.positions, 3))
+  g.setAttribute('color', new T.Float32BufferAttribute(b.colors, 3))
+  const normals = []
+  for (let i = 0; i < b.colors.length / 3; i++) normals.push(0, 1, 0)
+  g.setAttribute('normal', new T.Float32BufferAttribute(normals, 3))
+  return g
+}
+
+function gardenBlossom() {
+  const b = new Batch()
+  b.rod(0x4a7438, [0, -0.08, 0], [0.02, 0.64, 0], 0.012, 0.008, 3)
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3
+    const center: XYZ = [0.02, 0.64, 0]
+    const l: XYZ = [0.02 + Math.sin(a - 0.42) * 0.14, 0.68, Math.cos(a - 0.42) * 0.14]
+    const r: XYZ = [0.02 + Math.sin(a + 0.42) * 0.14, 0.68, Math.cos(a + 0.42) * 0.14]
+    b.face(0xffffff, center, l, r)
+  }
+  b.lump(0xffc93c, [0.02, 0.67, 0], [0.055, 0.045, 0.055])
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute(b.positions, 3))
+  g.setAttribute('color', new T.Float32BufferAttribute(b.colors, 3))
+  g.computeVertexNormals()
+  return g
+}
+
+export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
+  const g = new T.PlaneGeometry(edge * 2, edge * 2, size - 1, size - 1)
+  g.rotateX(-Math.PI / 2)
+  const pos = g.attributes.position
+  const colors: number[] = []
+  const rand = random(512)
+  const c = new T.Color()
+  const mossDeep = new T.Color(0x557038)
+  const mossSun = new T.Color(0x8aa14a)
+  const fallenMaple = new T.Color(0xc46032)
+  const fallenGold = new T.Color(0xdba13b)
+  const gravel = new T.Color(0xd2cab8)
+  const pondBed = new T.Color(0x3a4d4a)
+  const cliffRock = new T.Color(0x6c6862)
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i)
+    const z = pos.getZ(i)
+    const y = heights[i]
+    pos.setY(i, y)
+    const steep = Math.hypot(ground(x + 0.5, z) - ground(x - 0.5, z), ground(x, z + 0.5) - ground(x, z - 0.5))
+    const pr = pondRadius(x, z)
+    const onSouth = z >= 4.2 && z <= 35 ? 1 - smooth(1.5, 2.8, Math.abs(x - pathX(z))) : 0
+    const onNorth = z <= -16.5 && z >= -53 ? 1 - smooth(1.5, 2.8, Math.abs(x - upperTrailX(z))) : 0
+
+    c.copy(mossDeep).lerp(mossSun, clamp(0.45 + 0.26 * Math.sin(x * 0.24 + z * 0.19) + rand() * 0.18))
+    const maplePatch = clamp(0.5 + 0.5 * Math.sin(x * 0.24 - z * 0.21) + (rand() - 0.5) * 0.3)
+    const goldPatch = clamp(0.5 + 0.5 * Math.cos(x * 0.19 + z * 0.24) + (rand() - 0.5) * 0.3)
+    c.lerp(fallenMaple, smooth(0.6, 0.94, maplePatch) * 0.52)
+    c.lerp(fallenGold, smooth(0.66, 0.96, goldPatch) * 0.38)
+    const shoreBand = smooth(0.98, 1.16, pr) * (1 - smooth(1.36, 1.62, pr))
+    c.lerp(gravel, Math.max(shoreBand * 0.82, onSouth * 0.55, onNorth * 0.52))
+    c.lerp(pondBed, smooth(1.03, 0.84, pr) * 0.92)
+    c.lerp(cliffRock, smooth(0.65, 1.32, steep) * 0.9)
+    c.multiplyScalar(0.91 + rand() * 0.16)
+    colors.push(c.r, c.g, c.b)
+  }
+
+  g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  g.computeVertexNormals()
+  const terrain = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, flatShading: true }))
+  terrain.receiveShadow = true
+  scene.add(terrain)
+
+  // Hand-laid 8-corner chipped stone steps: south approach AND upper north maple mountain trail!
+  const stonePal = [0x8b8980, 0x9c988e, 0x7d7e77, 0xa8a295, 0x8d887d, 0x979388]
+  buildOrganicStonePath(scene, {
+    zStart: 35.5,
+    zEnd: 4.8,
+    pathX,
+    ground,
+    palette: stonePal,
+    seed: 519,
+    widthScale: 1.08,
+  })
+  buildOrganicStonePath(scene, {
+    zStart: -17.4,
+    zEnd: -50.0,
+    pathX: upperTrailX,
+    ground,
+    palette: stonePal,
+    seed: 527,
+    widthScale: 1.0,
+  })
+
+  // Mossy stepping stones curving around both banks & behind the tea pavilion.
+  const stepping = new Batch()
+  const stepCols = [0x928f86, 0x85847c, 0xa19d92, 0x7c7b74]
+  for (let i = 0; i < 42; i++) {
+    const a = (i / 42) * Math.PI * 2
+    const sx = Math.cos(a) * 11.4
+    const sz = -2.5 + Math.sin(a) * 8.4
+    if (Math.abs(sx) < 2.3 && sz > 3.2) continue
+    if (onPavilion(sx, sz) || onPavilionSteps(sx, sz) || inPond(sx, sz)) continue
+    if (sz < -8.2 && Math.abs(sx) < 5.3) continue
+    const sy = ground(sx, sz)
+    const r = 0.36 + rand() * 0.18
+    stepping.tube(stepCols[i % stepCols.length], [sx, sy + 0.03, sz], r * 0.94, r, 0.09, 7, [0, rand() * 6, 0])
+  }
+  for (let x = -7.5; x <= 7.5; x += 1.25) {
+    const sz = -17.3 - 0.5 * Math.cos(x * 0.35)
+    const sy = ground(x, sz)
+    stepping.tube(stepCols[Math.abs(Math.round(x)) % stepCols.length], [x, sy + 0.03, sz], 0.42, 0.46, 0.09, 7, [0, rand() * 6, 0])
+  }
+  stepping.build(scene, false)
+
+  // Distant multi-ridge misty autumn mountain silhouettes.
+  buildMountainRange(
+    scene,
+    [
+      [-155, -145, 72, 62],
+      [-45, -172, 82, 72],
+      [78, -155, 76, 66],
+      [165, -36, 72, 56],
+      [-162, -32, 68, 58],
+      [-105, 148, 74, 48],
+      [115, 142, 76, 52],
+    ],
+    {
+      base: 0x625a5d,
+      mid: 0x86574c,
+      cap: 0xa66b46,
+      tree: 0x3b4d3f,
+      baseY: 4,
+      seed: 540,
+    },
+  )
+
+  const cells = new Map<number, Batch>()
+  const cluster = (x: number, z: number) => {
+    const key = Math.floor(x / 34) * 100 + Math.floor(z / 34)
+    if (!cells.has(key)) cells.set(key, new Batch())
+    return cells.get(key)!
+  }
+
+  const addBambooClump = (cx: number, cz: number, stalks: number) => {
+    const b = cluster(cx, cz)
+    const bamCols = [0x4c7c3d, 0x5c8e45, 0x3f6e37]
+    for (let i = 0; i < stalks; i++) {
+      const x = cx + (rand() - 0.5) * 2.1
+      const z = cz + (rand() - 0.5) * 2.1
+      const y = ground(x, z)
+      const h = 5.5 + rand() * 4.0
+      const leanX = (rand() - 0.5) * 0.6
+      const leanZ = (rand() - 0.5) * 0.6
+      const col = bamCols[i % bamCols.length]
+      b.rod(col, [x, y - 0.1, z], [x + leanX, y + h, z + leanZ], 0.052, 0.03, 5)
+      for (let k = 0; k < 4; k++) {
+        const ly = y + h * (0.62 + k * 0.12)
+        const t = (ly - y) / h
+        b.lump(
+          0x6a9a47,
+          [x + leanX * t + (rand() - 0.5) * 0.55, ly, z + leanZ * t + (rand() - 0.5) * 0.55],
+          [0.52, 0.14, 0.4],
+          [0.08, rand() * 6, 0.12],
+          0,
+          0.22,
+        )
+      }
+    }
+    colliders.circle(cx, cz, 0.92)
+  }
+
+  // Hero multi-branch detailed trees framing gate, pond, pavilion, and upper mountain maple trail!
+  const heroTrees: [number, number, number, 'maple' | 'ginkgo' | 'cedar'][] = [
+    [-5.8, 22.8, 6.4, 'maple'],
+    [6.2, 22.2, 8.2, 'ginkgo'],
+    [-7.4, 14.8, 6.8, 'maple'],
+    [7.8, 14.5, 6.6, 'maple'],
+    [-12.2, 5.2, 7.0, 'maple'],
+    [13.6, 4.4, 8.4, 'ginkgo'],
+    [-14.6, -1.8, 8.2, 'ginkgo'],
+    [-12.6, -5.8, 7.2, 'maple'],
+    [13.4, -6.2, 6.8, 'maple'],
+    [-8.6, -13.6, 7.8, 'maple'],
+    [8.8, -14.0, 9.2, 'ginkgo'],
+    [-6.2, -20.5, 9.6, 'cedar'],
+    [5.8, -20.8, 10.2, 'cedar'],
+    [-11.5, -27.5, 7.4, 'maple'],
+    [-5.2, -35.5, 8.6, 'ginkgo'],
+    [-16.2, -39.0, 7.8, 'maple'],
+    [-1.5, -45.5, 7.6, 'maple'],
+    [11.8, -50.2, 8.8, 'ginkgo'],
+  ]
+  for (const [x, z, h, kind] of heroTrees) {
+    const y = ground(x, z)
+    const b = cluster(x, z)
+    colliders.circle(x, z, 0.34 + h * 0.03)
+    if (kind === 'maple') buildMapleTree(b, x, y, z, h, rand, true)
+    else if (kind === 'ginkgo') buildGinkgoTree(b, x, y, z, h, rand, true)
+    else buildSpruceTree(b, x, y, z, h, rand, false, true)
+  }
+
+  for (const [bx, bz, n] of [
+    [-18.5, 8.5, 9],
+    [-21.2, -9.8, 10],
+    [-10.4, -19.2, 8],
+    [10.2, -19.5, 9],
+    [18.8, 8.2, 8],
+    [26.5, -24.0, 10],
+    [-28.0, 2.5, 9],
+  ]) {
+    addBambooClump(bx, bz, n)
+  }
+
+  // Expansive surrounding autumn mountain forest across the full ~160m valley!
+  for (let i = 0; i < 360; i++) {
+    const x = (rand() - 0.5) * 185
+    const z = (rand() - 0.5) * 185 - 8
+    if (pondRadius(x, z) < 1.65) continue
+    if (Math.abs(x) < 9.5 && z < -6 && z > -19) continue
+    if (z > 3.5 && z < 38 && Math.abs(x - pathX(z)) < 5.0) continue
+    if (z < -16 && z > -55 && Math.abs(x - upperTrailX(z)) < 5.0) continue
+    if (Math.hypot(x - upperTrailX(-50), z + 50) < 8.5) continue
+    const y = ground(x, z)
+    const b = cluster(x, z)
+    const close = Math.hypot(x, z + 6) < 48
+    if (close) colliders.circle(x, z, 0.45)
+    const r = rand()
+    if (r < 0.45) buildMapleTree(b, x, y, z, 5.4 + rand() * 4.4, rand, close)
+    else if (r < 0.72) buildGinkgoTree(b, x, y, z, 6.2 + rand() * 4.8, rand, close)
+    else buildSpruceTree(b, x, y, z, 6.8 + rand() * 5.2, rand, false, close)
+  }
+
+  // Mossy shore rocks & garden shrubs throughout the estate.
+  const shrubCols = [0x4c7036, 0x5d823b, 0x6f8e3d, 0x9c4b2d, 0xb86d32]
+  for (let i = 0; i < 64; i++) {
+    const a = (i / 64) * Math.PI * 2 + rand() * 0.08
+    const wobble = 1 + 0.06 * Math.sin(a * 3 + 0.5) + 0.04 * Math.cos(a * 5 - 0.8)
+    const rad = 0.99 + rand() * 0.1
+    const x = Math.cos(a) * 9.5 * wobble * rad
+    const z = -2.5 + Math.sin(a) * 6.7 * wobble * rad
+    if (Math.abs(x) < 2.6 && (z > 2.2 || z < -6.5)) continue
+    const y = ground(x, z)
+    const s = 0.34 + rand() * 0.62
+    const b = cluster(x, z)
+    b.lump(0x6b6d66, [x, y + s * 0.14, z], [s * 1.15, s * 0.56, s * 0.88], [0.08, rand() * 6, 0.1], 1, 0.34)
+    b.lump(0x617d3e, [x, y + s * 0.39, z], [s * 0.75, s * 0.15, s * 0.64], [0.05, rand() * 6, 0.05], 0, 0.14)
+    if (s > 0.72) colliders.circle(x, z, s * 0.6)
+  }
+  for (let i = 0; i < 380; i++) {
+    const x = (rand() - 0.5) * 115
+    const z = (rand() - 0.5) * 120 - 8
+    if (pondRadius(x, z) < 1.48 || onPavilion(x, z) || onPavilionSteps(x, z)) continue
+    if (z > 3.5 && z < 36 && Math.abs(x - pathX(z)) < 2.6) continue
+    if (z < -16.5 && z > -54 && Math.abs(x - upperTrailX(z)) < 2.6) continue
+    if (Math.abs(x) < 8 && z < -15.5 && z > -18.8) continue
+    const y = ground(x, z)
+    const s = 0.24 + rand() * 0.58
+    const b = cluster(x, z)
+    const isShrub = rand() < 0.74
+    for (let j = 0; j < 3; j++) {
+      const a = s * (0.52 + j * 0.22)
+      b.lump(
+        isShrub ? shrubCols[Math.floor(rand() * shrubCols.length)] : 0x73736b,
+        [x + (rand() - 0.5) * s * 0.8, y + a * 0.18, z + (rand() - 0.5) * s * 0.8],
+        [a * 1.1, a * (isShrub ? 0.75 : 0.55), a],
+        [0.08, rand() * 6, 0.1],
+        j % 2,
+        0.36,
+      )
+    }
+  }
+
+  const mat = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true })
+  for (const batch of cells.values()) batch.build(scene, true, mat)
+
+  // Wind-swaying moss grass, shoreline reeds & autumn wildflowers across the expanded 110m valley!
+  const clock = { value: 0 }
+  const grassMat = makeWindMat(clock, false)
+  const flowerMat = makeWindMat(clock, true)
+  const blade = mossBlades(6)
+  const tuft = mossBlades(2)
+  const blossom = gardenBlossom()
+  const grassPalette = [0x6e8d3e, 0x809d44, 0x5c7d38, 0x99ab4b, 0xa89242]
+  const flowerPalette = [0xfff8e2, 0xe85a3a, 0xffd24c, 0xf7e3d4, 0xd9462f]
+  const dummy = new T.Object3D()
+  const col = new T.Color()
+
+  const grassGroups: T.InstancedMesh[] = []
+  for (let gx = -3; gx <= 3; gx++) {
+    for (let gz = -3; gz <= 2; gz++) {
+      const x0 = gx * 18
+      const z0 = gz * 18 + 2
+      const mesh = new T.InstancedMesh(blade, grassMat, Math.abs(gx) <= 1 && gz >= -2 ? 1200 : 750)
+      let count = 0
+      for (let k = 0; k < mesh.count; k++) {
+        const x = x0 + (rand() - 0.5) * 18
+        const z = z0 + (rand() - 0.5) * 18
+        const pr = pondRadius(x, z)
+        if (pr < 1.04 || (pr > 1.09 && pr < 1.38)) continue
+        if (onPavilion(x, z) || onPavilionSteps(x, z)) continue
+        if (z > 4 && z < 36 && Math.abs(x - pathX(z)) < 1.75) continue
+        if (z < -16.5 && z > -53 && Math.abs(x - upperTrailX(z)) < 1.75) continue
+        const y = ground(x, z)
+        const isReed = pr <= 1.09
+        const h = isReed ? 0.52 + rand() * 0.45 : 0.16 + rand() * 0.28
+        dummy.position.set(x, y - 0.02, z)
+        dummy.rotation.set(0, rand() * Math.PI * 2, 0)
+        dummy.scale.set(isReed ? 0.55 : 0.68, h, isReed ? 0.55 : 0.68)
+        dummy.updateMatrix()
+        mesh.setMatrixAt(count, dummy.matrix)
+        mesh.setColorAt(count++, col.set(grassPalette[Math.floor(rand() * grassPalette.length)]))
+      }
+      mesh.count = count
+      if (!count) continue
+      mesh.receiveShadow = true
+      mesh.computeBoundingSphere()
+      grassGroups.push(mesh)
+      scene.add(mesh)
+    }
+  }
+
+  const flowerMesh = new T.InstancedMesh(blossom, flowerMat, 900)
+  let fCount = 0
+  for (let i = 0; i < 900; i++) {
+    const x = (rand() - 0.5) * 95
+    const z = (rand() - 0.5) * 105 - 6
+    const pr = pondRadius(x, z)
+    if (pr < 1.42 || onPavilion(x, z) || onPavilionSteps(x, z)) continue
+    if (z > 4 && z < 36 && Math.abs(x - pathX(z)) < 1.9) continue
+    if (z < -16.5 && z > -53 && Math.abs(x - upperTrailX(z)) < 1.9) continue
+    const y = ground(x, z)
+    dummy.position.set(x, y, z)
+    dummy.rotation.set((rand() - 0.5) * 0.25, rand() * 6.28, (rand() - 0.5) * 0.25)
+    dummy.scale.setScalar(0.36 + rand() * 0.38)
+    dummy.updateMatrix()
+    flowerMesh.setMatrixAt(fCount, dummy.matrix)
+    flowerMesh.setColorAt(fCount++, col.set(flowerPalette[Math.floor(rand() * flowerPalette.length)]))
+  }
+  flowerMesh.count = fCount
+  flowerMesh.computeBoundingSphere()
+  flowerMesh.receiveShadow = true
+  scene.add(flowerMesh)
+
+  return {
+    extras: [blade, tuft, blossom],
+    update(time: number, eye: T.Vector3) {
+      clock.value = time
+      for (const grp of grassGroups) {
+        const dist = grp.boundingSphere!.center.distanceTo(eye)
+        grp.visible = dist < 56
+        grp.geometry = dist < 25 ? blade : tuft
+      }
+    },
+  }
+}
