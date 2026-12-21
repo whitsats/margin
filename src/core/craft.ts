@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { Batch, random, type XYZ } from './shapes'
+import { WornFlagstones } from './stone'
 
 export type CircleCollider = [x: number, z: number, radius: number]
 export type SegmentCollider = [x1: number, z1: number, x2: number, z2: number, radius: number]
@@ -76,11 +77,13 @@ export function buildOrganicStonePath(
     palette: number[]
     seed: number
     widthScale?: number
+    worn?: boolean
     skip?: (x: number, z: number) => boolean
   },
 ) {
   const { zStart, zEnd, pathX, ground, palette, seed, widthScale = 1, skip } = options
   const stones = new Batch()
+  const worn = options.worn ? new WornFlagstones() : null
   const rand = random(seed)
   const dir = zStart > zEnd ? -1 : 1
   const points: [number, number][] = [
@@ -94,11 +97,12 @@ export function buildOrganicStonePath(
     [-0.39, -0.5],
   ]
 
-  for (let z = zStart; dir < 0 ? z > zEnd : z < zEnd; ) {
+  for (let z = zStart; dir < 0 ? z > zEnd : z < zEnd;) {
     const x = pathX(z)
     const dx = pathX(z + 0.35) - pathX(z - 0.35)
     const a = Math.atan(dx / 0.7)
-    const slope = (ground(pathX(z + 0.5 * dir), z + 0.5 * dir) - ground(pathX(z - 0.5 * dir), z - 0.5 * dir)) * Math.cos(a)
+    const slope =
+      (ground(pathX(z + 0.5 * dir), z + 0.5 * dir) - ground(pathX(z - 0.5 * dir), z - 0.5 * dir)) * Math.cos(a)
     const steps = Math.abs(slope) > 0.22
     const interval = steps ? 0.62 : 0.78 + rand() * 0.46
     const count = 1 + Math.floor(rand() * (steps ? 1.5 : 2.55))
@@ -126,8 +130,16 @@ export function buildOrganicStonePath(
         const tx = px + cos * ldx + sin * ldz
         const tz = pz - sin * ldx + cos * ldz
         const ty = ground(tx, tz)
-        top.push([tx, Math.max(ty + 0.025, h + rise - ldz * slope * dir * (steps ? 0.15 : 0.85)), tz])
+        // The tread follows cross-slope camber. Only flatten the uphill component on steep steps.
+        const surface = worn
+          ? ty + rise - (steps ? ldz * T.MathUtils.clamp(slope, -0.55, 0.55) * dir * 0.57 : 0)
+          : h + rise - ldz * slope * dir * (steps ? 0.15 : 0.85)
+        top.push([tx, Math.max(ty + 0.025, surface), tz])
         bottom.push([tx, ty - 0.38, tz])
+      }
+      if (worn) {
+        worn.add([px, h + rise, pz], top, c, ground)
+        continue
       }
       for (let k = 0; k < 8; k++) {
         const j = (k + 1) % 8
@@ -138,7 +150,8 @@ export function buildOrganicStonePath(
     }
     z += dir * interval * Math.cos(a)
   }
-  stones.build(scene, false)
+  if (worn) worn.build(scene)
+  else stones.build(scene, false)
 }
 
 /**
@@ -187,53 +200,83 @@ export function buildRusticFence(
   }
 }
 
-/**
- * Builds layered multi-ridge distant mountain clusters (7 stepped overlapping ridges +
- * summit accents/trees), avoiding giant single-dodecahedron blobs.
- */
+/** Continuous distant ridges with a softer silhouette beneath the haze. */
 export function buildMountainRange(
   scene: T.Scene,
   clusters: [x: number, z: number, span: number, height: number][],
-  palette: {
-    base: number
-    mid: number
-    cap?: number
-    tree?: number
-    baseY?: number
-    seed?: number
-  },
+  palette: { base: number; mid: number; cap?: number; baseY?: number; seed?: number; snowy?: boolean },
 ) {
-  const { base, mid, cap, tree, baseY = -1, seed = 808 } = palette
+  const { base, mid, cap, baseY = -1, seed = 808 } = palette
   const rnd = random(seed)
-  const b = new Batch()
+  const positions: number[] = [],
+    colors: number[] = [],
+    indices: number[] = []
+  const dark = new T.Color(base),
+    light = new T.Color(mid),
+    crest = new T.Color(cap ?? mid)
+  const color = new T.Color()
+  const cols = 144,
+    rows = 16
   for (const [cx, cz, span, height] of clusters) {
-    // 7 staggered sub-peaks along a ridge arc create natural jagged silhouettes.
-    const ridgeAngle = rnd() * Math.PI
-    for (let j = 0; j < 7; j++) {
-      const frac = (j - 3) / 3
-      const along = frac * span * 0.72
-      const across = (rnd() - 0.5) * span * 0.28
-      const px = cx + Math.cos(ridgeAngle) * along - Math.sin(ridgeAngle) * across
-      const pz = cz + Math.sin(ridgeAngle) * along + Math.cos(ridgeAngle) * across
-      const falloff = 1 - Math.abs(frac) * 0.42
-      const h = height * falloff * (0.76 + rnd() * 0.32)
-      const rx = span * (0.34 + rnd() * 0.18) * falloff
-      const rz = rx * (0.72 + rnd() * 0.3)
-      const yaw = rnd() * Math.PI * 2
-      // Tapered polygonal mountain spire (cone-like jagged ridge rather than round ball).
-      b.tube(base, [px, baseY + h * 0.44, pz], rx * 0.16, rx * 1.05, h * 0.92, 6 + (j % 2), [0.06, yaw, 0.05])
-      b.tube(mid, [px + rx * 0.12, baseY + h * 0.58, pz - rz * 0.08], rx * 0.08, rx * 0.66, h * 0.62, 6, [0.04, yaw + 0.5, 0.04])
-      if (cap !== undefined && h > height * 0.55) {
-        b.tube(cap, [px, baseY + h * 0.82, pz], rx * 0.04, rx * 0.36, h * 0.32, 6, [0.03, yaw + 0.25, 0.03])
-      }
-      if (tree !== undefined) {
-        for (let k = 0; k < 5; k++) {
-          const tx = px + (rnd() - 0.5) * rx * 0.75
-          const tz = pz + (rnd() - 0.5) * rz * 0.75
-          b.tube(tree, [tx, baseY + h * 0.55, tz], 0, 0.7 + rnd() * 0.9, h * 0.24 + 2.2, 5)
-        }
+    const start = positions.length / 3
+    const phase = rnd() * Math.PI * 2
+    const angle = Math.atan2(cz, cx)
+    const sin = Math.sin(angle),
+      cos = Math.cos(angle)
+    for (let j = 0; j <= rows; j++) {
+      const t = j / rows
+      for (let i = 0; i <= cols; i++) {
+        const u = (2 * i) / cols - 1
+        const side = u * span
+        const fold =
+          0.1 * Math.sin(8 * u + phase) + 0.047 * Math.sin(18 * u - phase + t) + 0.02 * Math.cos(39 * u + t * 3)
+        // Narrow flutes run downslope from the irregular ridge line. Keep
+        // the relief continuous between rows so it catches the moving key.
+        const r = u + 0.06 * Math.sin(7 * u + phase) * (1 - t)
+        const gully =
+          0.027 * Math.sin(47 * r + phase) + 0.014 * Math.cos(89 * r - 2 * phase) + 0.008 * Math.cos(132 * r)
+        const flanks =
+          0.019 * Math.cos(92 * r + 9 * t + phase) * Math.sin(t * 18 + u * 44) + 0.009 * Math.cos(154 * r + t * 22)
+        const depth = span * ((t - 1) * 0.61 + fold + gully * 0.68 + flanks)
+        const y = height * Math.cos(u * Math.PI * 0.5) * (0.63 + fold + gully + flanks) * t
+        positions.push(cx + side * sin + depth * cos, baseY + y, cz - side * cos + depth * sin)
+        color
+          .copy(dark)
+          .lerp(light, t)
+          .lerp(
+            crest,
+            T.MathUtils.smoothstep(t + fold * 0.5 + gully * 2.2 + flanks * 3.8 - 0.25 * u * u, 0.74, 0.96),
+          )
+          .multiplyScalar(0.95 + gully * 4.6 + flanks * 6.3)
+        colors.push(color.r, color.g, color.b)
+        if (i === cols || j === rows) continue
+        const k = start + j * (cols + 1) + i
+        indices.push(k, k + cols + 1, k + 1, k + 1, k + cols + 1, k + cols + 2)
       }
     }
   }
-  b.build(scene, false)
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
+  const rock = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
+  // Valley fog is heaviest near the floor. Peaks above it retain a muted
+  // outline rather than dissolving into the same solid colour as the foothills.
+  rock.onBeforeCompile = (shader) => {
+    const heightFog = palette.snowy ? 0.32 : 0.465
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <fog_vertex>',
+      `
+      #include <fog_vertex>
+      #ifdef FOG_EXP2
+        vFogDepth *= mix(1.,${heightFog},smoothstep(7.,53.,position.y));
+      #endif
+    `,
+    )
+  }
+  rock.customProgramCacheKey = () => (palette.snowy ? 'alpine-haze' : 'autumn-haze')
+  const ridges = new T.Mesh(geo, rock)
+  ridges.name = 'distant-ridges'
+  scene.add(ridges)
 }

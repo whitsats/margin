@@ -12,6 +12,26 @@ export interface Interactable {
 
 export class InteractionList {
   private readonly items: Interactable[] = []
+  private readonly columns: { x: number; z: number; bottom: number; top: number; radius: number }[] = []
+
+  pillar(x: number, z: number, bottom: number, top: number, radius: number) {
+    this.columns.push({ x, z, bottom, top, radius })
+  }
+
+  private obscured(eye: T.Vector3, delta: T.Vector3) {
+    const lenSq = delta.x ** 2 + delta.z ** 2
+    if (lenSq < 1e-8) return false
+    for (const p of this.columns) {
+      const x = p.x - eye.x,
+        z = p.z - eye.z
+      const t = (x * delta.x + z * delta.z) / lenSq
+      if (t <= 0 || t >= 1) continue
+      const height = eye.y + t * delta.y
+      if (height < p.bottom || height > p.top) continue
+      if ((x - delta.x * t) ** 2 + (z - delta.z * t) ** 2 <= p.radius ** 2) return true
+    }
+    return false
+  }
   private readonly offset = new T.Vector3()
 
   add(...items: Interactable[]) {
@@ -33,7 +53,7 @@ export class InteractionList {
       const cone = item.radius + ahead * 0.235
       if (deviation > cone) continue
       const score = deviation / cone + 0.034 * distanceSq
-      if (score < bestScore) {
+      if (score < bestScore && !this.obscured(eye, delta)) {
         best = item
         bestScore = score
       }

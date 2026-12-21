@@ -1,5 +1,8 @@
+import { terrainEdge } from '../../core/extent'
 import * as T from 'three'
-import { Batch, clamp, mix, random, smooth, type XYZ } from '../../core/shapes'
+import { clamp, mix, random, smooth, type XYZ } from '../../core/shapes'
+import { groundMaterial } from '../../core/soil'
+import { WornFlagstones } from '../../core/stone'
 
 type Profile = [number, number][]
 function sample(profile: Profile, z: number) {
@@ -86,21 +89,34 @@ export function shore(x: number, z: number) {
 function land(x: number, z: number) {
   const d = shore(x, z),
     base = sample(elevation, z)
+  // Project onto the winding path before sampling elevation. Sampling at z
+  // alone would tilt a wide stair sideways wherever the trail turns.
+  const distance = trailDistance(x, z)
+  const gradeMask = smooth(4.6, 1.5, distance)
+  let along = z
+  if (gradeMask > 0) {
+    for (let i = 0; i < 2; i++) {
+      const tangent = pathX(along + 0.5) - pathX(along - 0.5)
+      along += ((x - pathX(along)) * tangent + z - along) / (1 + tangent * tangent)
+    }
+  }
   const undulation =
     1.35 * Math.sin(x * 0.23 + z * 0.041) +
     0.75 * Math.sin(z * 0.285 + x * 0.18) +
     0.49 * Math.cos(z * 0.33 - x * 0.46)
   const fields = 4.7 * Math.sin(z * 0.082 + x * 0.064) + 2.4 * Math.sin(x * 0.11) - 4.6
   const rolling = undulation + fields * smooth(14, 56, x)
-  let y = base + rolling * smooth(1.7, 9, trailDistance(x, z))
+  let y = mix(base, sample(elevation, along), gradeMask) + rolling * smooth(1.7, 9, distance)
   y = mix(y, 11.5, smooth(15, 12, Math.hypot(x + 13, z - 3)) * smooth(-10, -4, z))
   y = mix(y, 24.5, smooth(14, 9.8, Math.hypot(x - 8, z + 38)))
   const width = mix(5.4, 14, smooth(-10, 40, x))
-  const height = mix(-1.9, Math.max(1.1, y), smooth(-1, width, d))
-  return mix(height, Math.min(height, 2.85), smooth(27, 32, z) * smooth(5, 2.7, Math.abs(x + 39)))
+  const height = mix(-1.9, Math.max(1.1, y), mix(smooth(-1, width, d), 1, gradeMask * smooth(0, 2, d)))
+  const dock = smooth(5, 2.7, Math.abs(x + 39))
+  const apron = mix(height, Math.min(height, 2.85), smooth(27, 32, z) * dock)
+  return mix(apron, 3.177, smooth(1.45, 0, Math.abs(z - 29)) * dock)
 }
 
-const edge = 116,
+const edge = terrainEdge,
   size = edge * 2 + 1
 const heights = new Float32Array(size * size)
 for (let i = 0; i < size * size; i++) heights[i] = land((i % size) - edge, Math.floor(i / size) - edge)
@@ -117,15 +133,29 @@ export function ground(x: number, z: number) {
     ? heights[k] * (1 - u - v) + heights[k + 1] * u + heights[k + size] * v
     : heights[k + 1] * (1 - v) + heights[k + size] * (1 - u) + heights[k + size + 1] * (u + v - 1)
 }
-export const floor = (x: number, z: number) => (deck(x, z) ? 3.2 : ground(x, z))
+export const towerSteps = Array.from({ length: 5 }, (_, i) => ({
+  x: 10,
+  z: -34.65 - i * 0.3,
+  width: 2.28 - i * 0.12,
+  depth: 0.3,
+  top: 24.523 + 0.16 * (i + 1),
+}))
+
+function towerStep(x: number, z: number) {
+  if (Math.abs(x - 10) > 1.14 || z < -36 || z > -34.5) return
+  return towerSteps.find((s) => Math.abs(z - s.z) <= s.depth / 2 + 1e-6 && Math.abs(x - s.x) <= s.width / 2)
+}
+export const floor = (x: number, z: number) =>
+  deck(x, z) ? 3.2 : (towerStep(x, z)?.top ?? (platform(x, z) ? 24.523 : ground(x, z)))
 export function surface(x: number, z: number): 'wood' | 'stone' | 'grass' {
+  if (towerStep(x, z)) return 'stone'
   return deck(x, z) || platform(x, z) || (x > -11.4 && x < -4.6 && z > -1.6 && z < 4.6)
     ? 'wood'
     : trailDistance(x, z) < 1.65
       ? 'stone'
       : 'grass'
 }
-export function makeTerrain(scene: T.Scene) {
+export function makeTerrain(scene: T.Scene, grain: T.Texture) {
   const g = new T.PlaneGeometry(edge * 2, edge * 2, size - 1, size - 1)
   g.rotateX(-Math.PI / 2)
   const pos = g.attributes.position,
@@ -133,10 +163,11 @@ export function makeTerrain(scene: T.Scene) {
   const rand = random(72),
     c = new T.Color()
   const sand = new T.Color(0xe3c584),
-    rock = new T.Color(0x867969)
-  const grass = new T.Color(0x719847),
-    sungrass = new T.Color(0xb2c650)
+    rock = new T.Color(0x777677)
+  const grass = new T.Color(0x73985b),
+    sungrass = new T.Color(0xb0c36e)
   const path = new T.Color(0xd4af73)
+  const mask = new Float32Array(pos.count * 3)
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i),
       z = pos.getZ(i),
@@ -148,11 +179,26 @@ export function makeTerrain(scene: T.Scene) {
       sungrass,
       clamp(0.49 + 0.22 * Math.sin(x * 0.35 + z * 0.18) + 0.14 * Math.sin(z * 0.62) + rand() * 0.19),
     )
-    c.lerp(rock, smooth(0.69, 1.5, steep))
-    c.lerp(sand, smooth(2.2, 0.85, y))
+    const cliff = smooth(0.69, 1.5, steep)
+    c.lerp(rock, cliff)
+    if (cliff > 0) {
+      // Carry the stone grain down the vertical faces instead of stretching it.
+      const u = g.attributes.uv
+      u.setX(i, u.getX(i) + (cliff * y) / (2 * edge))
+      c.multiplyScalar(1 + cliff * (0.096 * Math.sin(y * 2.31 + z * 0.19) - 0.14 * smooth(8, 0, y)))
+    }
+    c.lerp(sand, smooth(2.2, 0.85, y) * (1 - cliff))
     c.lerp(path, smooth(2.2, 0.99, d + rand() * 0.34) * 0.94)
     c.lerp(path, 0.83 * smooth(4.5, 2.4, Math.hypot(x + 12.75, z - 7.15)))
     c.multiplyScalar(0.91 + rand() * 0.17)
+    mask.set(
+      [
+        Math.max(smooth(2.33, 0.79, d), smooth(4.5, 2.35, Math.hypot(x + 12.75, z - 7.15))),
+        cliff,
+        smooth(2.2, 0.85, y) * (1 - cliff),
+      ],
+      3 * i,
+    )
     colors.push(c.r, c.g, c.b)
   }
   g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
@@ -166,12 +212,14 @@ export function makeTerrain(scene: T.Scene) {
   }
   g.setIndex(visible)
   g.computeVertexNormals()
-  const terrain = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, flatShading: true }))
+  const material = groundMaterial(g, 'island', mask, grain)
+  const terrain = new T.Mesh(g, material)
+  terrain.name = 'island-terrain'
   terrain.receiveShadow = true
   scene.add(terrain)
-  const stones = new Batch()
+  const worn = new WornFlagstones()
   const stonePalette = [0xc9af91, 0xd9c1a1, 0xbaa78b, 0xd8be93, 0xbba78b, 0xead2a9]
-  for (let z = 28.7; z > -37; ) {
+  for (let z = 28.7; z > -37;) {
     const x = pathX(z),
       dx = pathX(z + 0.35) - pathX(z - 0.35)
     const a = Math.atan(dx / 0.7)
@@ -202,8 +250,7 @@ export function makeTerrain(scene: T.Scene) {
         [0.41, -0.5],
         [-0.39, -0.5],
       ]
-      const top: XYZ[] = [],
-        bottom: XYZ[] = []
+      const top: XYZ[] = []
       const c = stonePalette[Math.floor(rand() * 6)],
         rise = steps ? 0.126 : 0.052
       for (const [u, v] of points) {
@@ -211,17 +258,13 @@ export function makeTerrain(scene: T.Scene) {
           dz = v * len + (rand() - 0.5) * 0.06
         const tx = px + cos * dx + sin * dz,
           tz = pz - sin * dx + cos * dz
-        top.push([tx, h + rise - dz * slope * (steps ? 0.12 : 0.92), tz])
-        bottom.push([tx, h - 0.46, tz])
+        const local = ground(tx, tz)
+        top.push([tx, Math.max(local + 0.026, local + rise + dz * Math.min(0.55, slope) * (steps ? 0.61 : 0)), tz])
       }
-      for (let k = 0; k < 8; k++) {
-        const j = (k + 1) % 8
-        stones.face(c, [px, h + rise, pz], top[k], top[j])
-        stones.face(c, bottom[k], bottom[j], top[k])
-        stones.face(c, top[k], bottom[j], top[j])
-      }
+      worn.add([px, h + rise, pz], top, c, ground)
     }
     z -= interval * Math.cos(a)
   }
-  stones.build(scene, false)
+  worn.build(scene)
+  return g
 }

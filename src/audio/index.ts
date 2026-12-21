@@ -253,6 +253,19 @@ export class Soundscape {
       for (const [ratio, gain, len] of partials) {
         m.tone(m.music, t, base * ratio, gain, len, base * ratio * 0.996, 0.004)
       }
+    } else if (event.kind === 'water') {
+      m.rustle(m.master, t, 720, 0.085, 0.62, 0.062)
+      for (let i = 0; i < 6; i++) {
+        const hz = random(390, 920)
+        m.tone(m.master, t + i * 0.043, hz, 0.023 - i * 0.002, 0.13, hz * 1.85, 0.008)
+      }
+    } else if (event.kind === 'snow') {
+      m.rustle(m.master, t, 490, 0.17, 0.45, 0.07)
+      m.rustle(m.master, t + 0.15, 2100, 0.07, 0.34, 0.06)
+      m.tone(m.master, t + 0.2, 132, 0.05, 0.25, 54)
+    } else if (event.kind === 'rustle') {
+      m.rustle(m.master, t, 1750, 0.084, 0.59, 0.08)
+      m.rustle(m.master, t + 0.23, 3100, 0.067, 0.68, 0.15)
     } else if (event.kind === 'whistle') {
       // Distant melancholy train horn / whistle.
       m.tone(m.music, t, 311.13, 0.036, 2.4, 309, 0.24, 'triangle')
@@ -328,13 +341,15 @@ export class Soundscape {
       this.nextPop = t + random(0.02, 0.32)
     }
 
-    if (train > 0.15 && t >= this.nextClack) {
-      // Rhythmic rail joint clack-clack as carriages pass.
+    const speed = frame.trainSpeed ?? 0
+    if (train > 0.15 && speed > 0.5 && t >= this.nextClack) {
+      // Paired axles roll over the same joint. Lengthen both gaps on approach.
+      const interval = Math.max(0.32, Math.min(1.65, 7.9 / speed))
       const g = 0.07 * train
       m.tone(m.train, t, 86, g, 0.14, 48, 0.004)
       m.rustle(m.train, t + 0.01, 480, g * 1.4, 0.09, 0.003)
-      m.tone(m.train, t + 0.17, 82, g * 0.85, 0.13, 46, 0.004)
-      this.nextClack = t + 0.72
+      m.tone(m.train, t + interval * 0.2, 82, g * 0.85, 0.13, 46, 0.004)
+      this.nextClack = t + interval
     }
 
     if (frame.chimeDistance < 14 && t >= this.nextChime) {

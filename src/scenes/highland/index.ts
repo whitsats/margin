@@ -1,3 +1,5 @@
+import { flights } from '../../core/birds'
+import { withinTerrain } from '../../core/extent'
 import * as T from 'three'
 import { createAtmosphere } from '../../core/atmosphere'
 import { ColliderSet } from '../../core/craft'
@@ -5,6 +7,8 @@ import { disposeScene } from '../../core/dispose'
 import { InteractionList } from '../../core/interact'
 import { silentAudioFrame, type Action, type SceneDescriptor, type SceneInstance } from '../../core/scene'
 import { createCloudSeaAndPeaks } from './clouds'
+import { buildPicnic, kiteTarget } from './picnic'
+import { balloonFlight } from './balloons'
 import {
   beaconSwitchPos,
   bellPos,
@@ -18,6 +22,7 @@ import {
 import { floor, ground, inObservatory, makeHighlandTerrain, onOverlook, pathX, surface } from './terrain'
 
 export { pathX, floor, bellPos, highlandScopePos, cabinDoorHinge, logbookPos, beaconSwitchPos }
+export { kiteTarget, picnicTarget } from './picnic'
 
 const weatherLogs = [
   '海拔 2480 米，微风二级。\n云海在脚下缓慢翻涌，\n远方的雪峰只露出银白色的尖顶。',
@@ -34,17 +39,18 @@ export function createHighlandScene(scene: T.Scene): SceneInstance & {
     times: ['晴空云海', '霞光金顶', '星夜云潮'],
     defaultIndex: 0,
     nightWeights: [0, 0.45, 0.96],
-    zenith: [0x146bb8, 0x4b427d, 0x0a1129],
+    zenith: [0x478fc3, 0x4b427d, 0x0a1129],
     horizon: [0xe8f4ff, 0xffa76c, 0x3b4e73],
     cloudLight: [0xffffff, 0xffd09c, 0x4b638c],
     cloudShade: [0xb4d0e6, 0xb86f7c, 0x202d4d],
     daylight: [0xfff2d6, 0xff9e5e, 0x9bbcff],
     ambient: [0xdcf0ff, 0xffc8a6, 0x8ba8de],
-    ground: [0xcfe3c4, 0xd49d7e, 0x425680],
+    ground: [0xcbd5cc, 0xd49d7e, 0x425680],
     fog: [0xd2e8f5, 0xf2a988, 0x2a3b59],
-    sunIntensity: [2.38, 2.75, 0.95],
-    ambientIntensity: [1.85, 1.5, 0.9],
-    fogDensity: [0.0044, 0.0062, 0.0092],
+    sunIntensity: [2.32, 2.55, 0.95],
+    ambientIntensity: [1.88, 1.5, 0.9],
+    fogDensity: [0.0078, 0.0095, 0.0108],
+    shadowSpan: 36,
     directions: [
       new T.Vector3(-0.78, 0.88, 0.36),
       new T.Vector3(-0.88, 0.16, -0.45),
@@ -70,6 +76,10 @@ export function createHighlandScene(scene: T.Scene): SceneInstance & {
 
   const inside = (eye: T.Vector3) => inObservatory(eye.x, eye.z)
   const interactions = new InteractionList()
+  const animatePicnic = buildPicnic(scene, colliders, interactions)
+  const eagles = flights(scene, false)
+  const balloons = balloonFlight(scene)
+  const nearBalloon = balloons.near.position
 
   interactions.add(
     {
@@ -89,15 +99,21 @@ export function createHighlandScene(scene: T.Scene): SceneInstance & {
       radius: 0.65,
       when: (eye) => !inside(eye),
       label: () => '用望远镜眺望群峰',
-      use: () => ({
-        kind: 'telescope',
-        yaw: highlandScopeYaw,
-        pitch: -0.08,
-        eye: new T.Vector3(highlandScopePos[0], highlandScopePos[1] + 2.1, highlandScopePos[2]).addScaledVector(
-          new T.Vector3(-Math.sin(highlandScopeYaw), 0, -Math.cos(highlandScopeYaw)),
-          1.2,
-        ),
-      }),
+      use: () => {
+        const eye = new T.Vector3(
+          highlandScopePos[0],
+          highlandScopePos[1] + 2.1,
+          highlandScopePos[2],
+        ).addScaledVector(new T.Vector3(-Math.sin(highlandScopeYaw), 0, -Math.cos(highlandScopeYaw)), 1.2)
+        // Compose once with the moving balloon, then leave the view under player control.
+        const delta = nearBalloon.clone().sub(eye)
+        return {
+          kind: 'telescope',
+          yaw: Math.atan2(-delta.x, -delta.z),
+          pitch: Math.atan2(delta.y - 3.6, Math.hypot(delta.x, delta.z)),
+          eye,
+        }
+      },
     },
     {
       point: doorTarget,
@@ -143,12 +159,12 @@ export function createHighlandScene(scene: T.Scene): SceneInstance & {
       range: 3.0,
       radius: 0.85,
       when: (eye) => !inside(eye),
-      label: () => '坐下看云海',
+      label: () => (position[2] > 0 ? '坐下看风车' : '坐下看云海'),
       use: () => ({
         kind: 'sit',
         eye: new T.Vector3(position[0], position[1] + 1.24, position[2]),
         yaw,
-        pitch: -0.06,
+        pitch: position[2] > 0 ? 0.53 : -0.035,
       }),
     })
   }
@@ -160,14 +176,20 @@ export function createHighlandScene(scene: T.Scene): SceneInstance & {
   return {
     beaconLit: () => beaconLit,
     ambient: 'highland',
+    scopeViews: [
+      { name: '吊篮里的旅人', point: balloons.near.point, span: 3.1, closeup: balloons.near.closeup },
+      { name: '山谷里的鸢', point: eagles.lead, span: 3.68 },
+      { name: '雪线与山脊', point: new T.Vector3(0, 59, -223), span: 63 },
+      { name: '远处的蓝气球', point: balloons.far.point, span: 2.76, closeup: balloons.far.closeup },
+      { name: '云海全景', point: new T.Vector3(-42, 49, -156), span: 81 },
+    ],
     terrain: {
-      spawn: { x: spawnX, y: spawnY, z: spawnZ, yaw: 0.04, pitch: 0.05 },
+      spawn: { x: spawnX, y: spawnY, z: spawnZ, yaw: 0.04, pitch: 0.21 },
       ground,
       floor,
       surface,
       canWalk(x: number, z: number) {
-        // Zero invisible bounding boxes or mid-grass elevation cutoffs:
-        // Only physical structures/railings and true sheer rocky cliff drop-offs (steep >= 1.1) stop movement!
+        if (!withinTerrain(x, z)) return false
         if (colliders.hits(x, z) || arch.collides(x, z, arch.door.rotation.y)) return false
         if (onOverlook(x, z) || inObservatory(x, z)) return true
         if (ground(x, z) < 16.5) return false
@@ -178,13 +200,14 @@ export function createHighlandScene(scene: T.Scene): SceneInstance & {
     },
     introCamera(camera: T.PerspectiveCamera, clock: number, reduced: boolean) {
       const narrow = 1 - T.MathUtils.smoothstep(camera.aspect, 0.58, 1.4)
-      camera.position.set(5.5 + 1.5 * narrow, 40.2 + 1.4 * narrow, 21.5 + 2.8 * narrow)
+      camera.position.set(-2 + 1.5 * narrow, 39.8 + 1.4 * narrow, 25.5 + 2.8 * narrow)
       camera.fov = 62 + 16 * narrow
-      const yaw = 0.22 - 0.04 * narrow + (reduced ? 0 : 0.008 * Math.sin(clock * 0.16))
-      const pitch = -0.15 + 0.03 * narrow
+      const yaw = 0.03 - 0.04 * narrow + (reduced ? 0 : 0.008 * Math.sin(clock * 0.16))
+      const pitch = -0.112 + 0.03 * narrow
       camera.rotation.set(pitch, yaw, 0, 'YXZ')
     },
     cycleWeather: () => sky.cycle(),
+    setTimeFlow: sky.setTimeFlow,
     target: (eye, dir) => interactions.target(eye, dir),
     update(dt, clock, eye) {
       const night = sky.update(dt, clock, eye)
@@ -193,9 +216,13 @@ export function createHighlandScene(scene: T.Scene): SceneInstance & {
       doorTarget.z = cabinDoorHinge[2] + 0.69 * Math.cos(arch.door.rotation.y)
       meadow.update(clock, eye)
       animateClouds(clock)
+      animatePicnic(dt, clock)
+      balloons.update(clock, night)
+      eagles.update(clock)
       arch.update(dt, clock, night, beaconLit)
       return {
         night,
+        dynamicShadows: true,
         audio: {
           ...silentAudioFrame(night),
           windStrength: 0.65 + 0.25 * Math.sin(clock * 0.2),
@@ -212,7 +239,22 @@ export const highlandScene: SceneDescriptor = {
   id: 'highland',
   name: '云海风车',
   english: 'Cloudsea Ridge',
-  subtitle: '穿行在高山风车与草甸之间，在悬崖栈台俯瞰翻涌云海',
+  subtitle: '沿着草坡走向云海，在野餐毯旁放一只纸鸢',
+  stops: [
+    {
+      name: '气象屋',
+      x: 2.7,
+      z: -3.5,
+      lookAt: [cabinDoorHinge[0], cabinDoorHinge[1] + 1.15, cabinDoorHinge[2] + 0.69],
+    },
+    { name: '野餐毯', x: 0, z: -17.5, lookAt: kiteTarget },
+    {
+      name: '望远镜',
+      x: 1.2,
+      z: -27.4,
+      lookAt: [highlandScopePos[0], highlandScopePos[1] + 1.44, highlandScopePos[2]],
+    },
+  ],
   returnLabel: '回到坡口',
   themeColor: '#5694bf',
   background: 'linear-gradient(#2d7ec2, #c7e0ef 54%, #6a9e68)',

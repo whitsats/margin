@@ -53,6 +53,13 @@ button:disabled {
   height: 100%;
   touch-action: none;
 }
+.departing {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
 #veil {
   background: #102026;
   opacity: 0;
@@ -239,6 +246,29 @@ h1 i {
   padding: 7px 14px;
   font-size: 13px;
 }
+#stops {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(10px, 4vw, 22px);
+  margin-top: 1vh;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+}
+#stops::before {
+  content: '直接去';
+  color: #fffdf39c;
+}
+#stops button {
+  padding-block: 10px;
+  letter-spacing: inherit;
+  text-decoration: underline #fffdf364;
+  text-underline-offset: 5px;
+}
+#stops button:hover {
+  text-decoration-color: currentColor;
+  color: #ffefab;
+}
 #hud {
   pointer-events: none;
   font-size: 13px;
@@ -286,6 +316,26 @@ kbd {
   font-size: 14px;
   letter-spacing: 0.07em;
 }
+#hud.resting #action {
+  top: auto;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  white-space: nowrap;
+  background: #102b304d;
+  font-size: 13px;
+}
+@media (pointer: fine) {
+  #hud.resting #action {
+    left: max(24px, env(safe-area-inset-left));
+    transform: none;
+  }
+  #hud.resting #action, #hud.resting #keys {
+    animation: rest-hints 2.5s ease 2s forwards;
+  }
+  @keyframes rest-hints {
+    to { opacity: .38; }
+  }
+}
 #scope {
   background: radial-gradient(circle closest-side, transparent 92%, #06161494 97%, #041112 100%);
   position: absolute;
@@ -300,7 +350,35 @@ kbd {
   display: none;
 }
 #scope:not([hidden]) + #action {
-  top: 82%;
+  top: auto;
+  bottom: max(9vh, 40px);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+#scope span {
+  padding: 8px 14px;
+  background: #07191782;
+  border-radius: 18px;
+  font-size: 12px;
+  opacity: .85;
+}
+body:has(#hud:not([hidden]) #scope:not([hidden])) #toast {
+  bottom: auto;
+  top: max(15px,env(safe-area-inset-top));
+}
+@media (pointer: fine) and (min-width: 680px) {
+  #scope {
+    padding: 0 24px max(18px,env(safe-area-inset-bottom));
+    justify-content: flex-start;
+  }
+  #scope:not([hidden]) + #action {
+    left: auto;
+    right: 24px;
+    bottom: max(18px,env(safe-area-inset-bottom));
+    transform: none;
+    font-size: 12px;
+    opacity: .8;
+  }
 }
 #toast {
   position: fixed;
@@ -344,7 +422,7 @@ h2 {
   touch-action: pan-y;
 }
 dl {
-  margin: 3.8vh 0 4.5vh;
+  margin: 1.8vh 0 3.5vh;
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: min(2vh, 16px) 9%;
@@ -365,7 +443,8 @@ dd {
 .settings {
   display: flex;
   justify-content: center;
-  gap: 30px;
+  gap: clamp(2px, 3vw, 22px);
+  flex-wrap: wrap;
   margin-top: 3vh;
   opacity: 0.82;
   font-size: 13px;
@@ -389,8 +468,18 @@ dd {
   opacity: 0.58;
   margin-top: 46px;
 }
-#stick {
+#stick,
+.touch-guide {
   display: none;
+}
+@media (max-width: 475px) {
+  .pause-places {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 124px));
+  }
+  .pause-places button {
+    padding: 11px 4px;
+  }
 }
 @media (max-aspect-ratio: 4/5) {
   .cover {
@@ -411,6 +500,23 @@ dd {
   }
 }
 @media (pointer: coarse) {
+  .menu dl {
+    display: none;
+  }
+  .touch-guide {
+    display: block;
+    margin: 2vh 0 4vh;
+    color: #fffdf3cb;
+    font-size: 13px;
+    line-height: 2;
+    letter-spacing: .04em;
+  }
+  #stops button {
+    min-height: 44px;
+  }
+  #hud.resting #action {
+    bottom: max(142px, env(safe-area-inset-bottom));
+  }
   #stick {
     display: grid;
     place-items: center;
@@ -456,7 +562,20 @@ dd {
     padding-bottom: 7vh;
   }
   #scope:not([hidden]) + #action {
-    top: 72%;
+    bottom: calc(7vh + 55px);
+  }
+}
+@media (pointer: coarse) and (orientation: landscape) {
+  #scope {
+    padding: 0 max(12px,env(safe-area-inset-left)) 12px;
+    justify-content: flex-start;
+    gap: 7px;
+  }
+  #scope:not([hidden]) + #action {
+    left: auto;
+    right: max(12px,env(safe-area-inset-right));
+    bottom: 12px;
+    transform: none;
   }
 }
 @media (max-height: 480px) {

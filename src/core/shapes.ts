@@ -28,12 +28,24 @@ const scale = new T.Vector3(),
   color = new T.Color()
 const up = new T.Vector3(0, 1, 0),
   axis = new T.Vector3()
+const normalMatrix = new T.Matrix3(),
+  normal = new T.Vector3(),
+  edge = new T.Vector3()
 
 /** Static low-poly primitives baked into one vertex-coloured draw per batch. */
 export class Batch {
   positions: number[] = []
   colors: number[] = []
-  private put(
+  protected readonly normals: number[] = []
+
+  // Keep the source normals before expanding indexed geometry. Recomputing them
+  // afterwards would give every triangle an independent lighting direction.
+  constructor(
+    readonly smoothNormals = false,
+    private readonly openTwigs = false,
+  ) {}
+
+  protected put(
     geometry: T.BufferGeometry,
     rgb: T.ColorRepresentation,
     p: XYZ,
@@ -45,10 +57,17 @@ export class Batch {
     mat.compose(point.set(...p), q, scale.set(...size))
     const pos = geometry.getAttribute('position'),
       index = geometry.index
+    const source = geometry === rock || geometry === poly ? pos : geometry.getAttribute('normal')
+    if (this.smoothNormals) normalMatrix.getNormalMatrix(mat)
     color.set(rgb)
     const n = index?.count ?? pos.count
     for (let i = 0; i < n; i++) {
-      point.fromBufferAttribute(pos, index ? index.getX(i) : i).applyMatrix4(mat)
+      const j = index ? index.getX(i) : i
+      point.fromBufferAttribute(pos, j).applyMatrix4(mat)
+      if (this.smoothNormals) {
+        normal.fromBufferAttribute(source, j).applyNormalMatrix(normalMatrix)
+        this.normals.push(normal.x, normal.y, normal.z)
+      }
       const a = 1 + (variation * (point.y - p[1])) / Math.max(...size)
       this.positions.push(point.x, point.y, point.z)
       this.colors.push(color.r * a, color.g * a, color.b * a)
@@ -69,8 +88,10 @@ export class Batch {
     sides = 8,
     r: XYZ | T.Quaternion = [0, 0, 0],
   ) {
-    const key = sides + ':' + (top / base).toFixed(3)
-    if (!cyl.has(key)) cyl.set(key, new T.CylinderGeometry(top / base, 1, 1, sides))
+    // Thin branches start inside the parent bough and end in a leaf cluster.
+    const open = this.openTwigs && top < 0.08
+    const key = sides + ':' + (top / base).toFixed(3) + (open ? ':open' : '')
+    if (!cyl.has(key)) cyl.set(key, new T.CylinderGeometry(top / base, 1, 1, sides, 1, open))
     this.put(cyl.get(key)!, c, p, [base, length, base], r, 0.08)
   }
   rod(c: T.ColorRepresentation, a: XYZ, b: XYZ, radius: number, tip = radius, sides = 6) {
@@ -87,25 +108,39 @@ export class Batch {
       rotation.setFromUnitVectors(up, axis.normalize()),
     )
   }
+  /** One corner of a smooth triangle in a precomputed surface. */
+  vertex(p: T.Vector3, n: T.Vector3, c: T.Color) {
+    this.positions.push(p.x, p.y, p.z)
+    if (this.smoothNormals) this.normals.push(n.x, n.y, n.z)
+    this.colors.push(c.r, c.g, c.b)
+  }
   face(c: T.ColorRepresentation, a: XYZ, b: XYZ, d: XYZ) {
     this.positions.push(...a, ...b, ...d)
+    if (this.smoothNormals) {
+      normal
+        .set(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+        .cross(edge.set(d[0] - a[0], d[1] - a[1], d[2] - a[2]))
+        .normalize()
+      for (let i = 0; i < 3; i++) this.normals.push(normal.x, normal.y, normal.z)
+    }
     color.set(c)
     for (let i = 0; i < 3; i++) this.colors.push(color.r, color.g, color.b)
   }
   build(
     parent: T.Object3D,
     cast = true,
-    material: T.Material = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
+    material: T.Material = new T.MeshLambertMaterial({ vertexColors: true, flatShading: !this.smoothNormals }),
   ) {
     const g = new T.BufferGeometry()
     g.setAttribute('position', new T.Float32BufferAttribute(this.positions, 3))
     g.setAttribute('color', new T.Float32BufferAttribute(this.colors, 3))
-    g.computeVertexNormals()
+    if (this.smoothNormals) g.setAttribute('normal', new T.Float32BufferAttribute(this.normals, 3))
+    else g.computeVertexNormals()
     const mesh = new T.Mesh(g, material)
     mesh.castShadow = cast
     mesh.receiveShadow = true
     parent.add(mesh)
-    this.positions.length = this.colors.length = 0
+    this.positions.length = this.colors.length = this.normals.length = 0
     return mesh
   }
 }

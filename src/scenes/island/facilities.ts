@@ -1,6 +1,9 @@
+import { ContactShadows } from '../../core/shade'
+import { print } from '../../core/prints'
 import { MeshBasicMaterial, PointLight, Vector3, type Mesh, type Scene } from 'three'
 import { InteractionList } from '../../core/interact'
-import { Model, type Point } from '../../core/model'
+import { CraftModel } from '../../core/surface'
+import { bark, oak, pine, Model, type Point } from '../../core/model'
 import type { Action, Focus } from '../../core/scene'
 import { buildCabin, cabin, hinge } from './cabin'
 import { fireEffects } from './fire'
@@ -27,18 +30,46 @@ export class Facilities {
   private readonly doorPoint = raised(hinge, 1.168)
   private readonly lamp = new PointLight(0xffb465, 4, 5.1)
   private readonly animateFire: ReturnType<typeof fireEffects>
-  private readonly interactions = new InteractionList()
+  readonly interactions = new InteractionList()
   private doorAngle = 0
   private page = 0
 
   constructor(scene: Scene) {
-    const wood = new Model(),
-      lamp = new Model(),
-      bulbs = new Model()
+    const wood = new CraftModel({
+      woods: new Set([oak, pine, bark, 0xba7951, 0xc18059, 0xb4744a, 0xc78049, 0x3d7570, 0x326761, 0x53877b]),
+      stones: new Set([0xa48a74, 0x796863, 0x988e81, 0x8c7763]),
+      plasters: new Set([0xffebc8]),
+      weaves: new Set([0x72a3a1, 0xffefd2, 0xd9b878]),
+    })
+    const lamp = new Model(true),
+      bulbs = new Model(true)
     this.door = buildCabin(wood, lamp).build(scene)
     this.door.position.set(...hinge)
-    const lights = buildOutdoors(wood, bulbs)
-    wood.build(scene)
+    const shade = new ContactShadows()
+    const lights = buildOutdoors(wood, bulbs, shade)
+    wood.mount(scene)
+    const boards = 11.549
+    shade.foot([-8, 11.5, 1.58], 3.33, 3.05, 0.38, 0.51)
+    shade.foot([-8, boards, -1.4], 3.2, 0.104, 0.21, 0.4)
+    shade.foot([-10.85, boards, 2.49], 0.225, 0.62, 0.21, 0.56)
+    shade.foot([-8, boards, 1.36], 1.45, 1.165, 0.076, 0.38)
+    for (const s of [-1, 1]) {
+      shade.foot([-8 + s * 2.99, boards, 4.42], 0.12, 0.12, 0.162, 0.55)
+      shade.foot([-8 + s * 3.2, boards, 1], 0.104, 2.4, 0.21, 0.4)
+      shade.foot([-8 + s * 1.96, boards, 3.4], 1.24, 0.104, 0.21, 0.4)
+      for (const dz of [-1.055, 1.055])
+        shade.foot([-5.64 + s * 0.552, boards, -0.08 + dz], 0.056, 0.061, 0.137, 0.61)
+      for (const z of [-1.15, -0.5]) shade.foot([-8 + s * 0.96, boards, z], 0.055, 0.055, 0.15, 0.59)
+    }
+    shade.add([-5.64, boards, -0.08], 0.757, 1.35, 0.68)
+    shade.add([-8, boards, -0.818], 1.22, 0.54, 0.47)
+    shade.add([-8.742, 12.335, -0.93], 0.172, 0.172, 0.6, 0, true)
+    shade.add([-7.23, 12.335, -0.975], 0.216, 0.167, 0.62)
+    shade.add([-7.27, 12.335, -0.584], 0.09, 0.09, 0.58, 0, true)
+    shade.add([-8.423, 12.335, -1.042], 0.091, 0.091, 0.62, 0, true)
+    shade.mount(scene)
+    print(scene, 'harbour', [cabin[0], cabin[1] + 1.793, cabin[2] - 2.237], 0.95, 0.588)
+    print(scene, 'letter', [cabin[0] + 0.115, cabin[1] + 0.849, cabin[2] - 1.715], 0.384, 0.451, -0.146, true)
     lamp.build(scene, false, new MeshBasicMaterial({ vertexColors: true, toneMapped: false }))
     this.lamp.position.set(-8.742, 12.77, -0.81)
     scene.add(this.lamp)
@@ -100,7 +131,7 @@ export class Facilities {
           kind: 'telescope',
           yaw: scopeYaw,
           pitch: -0.24,
-          eye: raised(scope, 2.15).addScaledVector(new Vector3(-Math.sin(scopeYaw), 0, -Math.cos(scopeYaw)), 1.29),
+          eye: raised(scope, 4.65).addScaledVector(new Vector3(-Math.sin(scopeYaw), 0, -Math.cos(scopeYaw)), 1.29),
         }),
       },
     )
@@ -111,7 +142,7 @@ export class Facilities {
         radius: 0.844,
         when: (eye) => !insideCabin(eye),
         label: () => '坐下歇一会儿',
-        use: () => ({ kind: 'sit', eye: raised(position, 1.244), yaw, pitch: -0.12 }),
+        use: () => ({ kind: 'sit', eye: raised(position, 1.265), yaw, pitch: position[2] < 0 ? 0.01 : -0.12 }),
       })
     }
     this.update(0, 0, 0)

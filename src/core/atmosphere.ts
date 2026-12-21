@@ -1,5 +1,7 @@
 import * as T from 'three'
-import { mix, random } from './shapes'
+import { random } from './shapes'
+import { solarClock } from './daylight'
+import { skyFragment } from './skyShader'
 
 export const worldRayVert = `
   varying vec3 worldRay;
@@ -8,49 +10,19 @@ export const worldRayVert = `
     gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
   }`
 
-const skyFragment = `
-varying vec3 worldRay;
-uniform sampler2D tex;
-uniform vec3 zenith, horizon, sun, cloudLight, cloudShade;
-uniform float time, night, cloudClear, cloudDensity, starBoost;
-float n(vec2 p){
-  vec2 f=fract(p);
-  return texture2D(tex,(floor(p)+f*f*(3.-2.*f)+.5)/256.).r;
-}
-float fbm(vec2 p){
-  float f = .54*n(p);
-  mat2 r = mat2(1.76,-1.18,1.18,1.76);
-  f += .26*n(r*p);
-  f += .13*n(r*r*p);
-  f += .07*n(r*r*r*p);
-  return f;
-}
-void main() {
-  vec3 d = normalize(worldRay);
-  float h = max(0.,d.y);
-  float t = pow(smoothstep(-.012,.76,h), .26);
-  vec3 sky=mix(horizon,zenith,t);
-  float s = max(0., dot(sun,d));
-  vec3 warm = mix(vec3(1.,.85,.56),vec3(.53,.79,1.),night);
-  sky=mix(sky,warm, pow(s,6.)*.33 + pow(s,80.)*.42);
-  sky+=pow(s,380.)*.25;
-  sky=mix(sky,mix(vec3(1.,.99,.84),vec3(.97,1.,1.),night),smoothstep(.9988,.9991,s));
-  vec2 p=d.xz/(h+.26)*2.2+vec2(.011*time,0.);
-  vec2 warp=p+vec2(fbm(p*3.2),fbm(p*3.8+3.2))*.43;
-  float clear = cloudClear*(1.-smoothstep(.06,.56,abs(d.x-.09)))*smoothstep(.022,.105,h);
-  float f=fbm(warp+1.36)-clear+cloudDensity;
-  float mask = smoothstep(.485,.524,f-.18*h);
-  float edge = fbm(warp*1.2+1.33);
-  vec3 cloud = mix(cloudShade,cloudLight,smoothstep(.32,.59,edge));
-  cloud=mix(cloud,cloudLight,.6*(1.-smoothstep(.5,.59,f)));
-  sky = mix(sky,cloud, mask * smoothstep(.0,.07,h)*.95);
-  float wisps = fbm(p*vec2(1.8,9.)+time*.014);
-  sky=mix(sky,cloudLight, .21*smoothstep(.61,.88,wisps)*smoothstep(.0,.15,h));
-  vec2 starPos=d.xz/(h+.58)*170.;
-  float star=texture2D(tex,(floor(starPos)+.5)/256.).g;
-  sky += night * starBoost * smoothstep(.975,1.,star)* (1.-smoothstep(.0,.19,length(fract(starPos)-.5))) * smoothstep(.0,.24,h)*(1.-.8*mask);
-  gl_FragColor=vec4(sky,1.);
-}`
+// The existing lighting pass can use the same wind and light as the sky
+// without retaining a reference to the previous biome.
+export const atmosphere = new WeakMap<
+  T.Scene,
+  {
+    tex: T.DataTexture
+    key: T.Vector3
+    clock: { value: number }
+    night: { value: number }
+    haze: T.Color
+    veil: T.Vector3
+  }
+>()
 
 export function createNoiseTexture(seed = 78) {
   const rnd = random(seed)
@@ -84,6 +56,7 @@ export interface SkyConfig {
   cloudClear?: number
   cloudDensity?: number
   starBoost?: number
+  fullMoon?: boolean
   noiseSeed?: number
   shadowSpan?: number
 }
@@ -91,12 +64,16 @@ export interface SkyConfig {
 export interface SkyController {
   readonly times: Triple<string>
   readonly tex: T.DataTexture
+  readonly hour: number
+  readonly keyDir: T.Vector3
   readonly sunDir: T.Vector3
+  readonly moonDir: T.Vector3
   readonly horizon: T.Color
   readonly timeUniform: { value: number }
   readonly nightUniform: { value: number }
   readonly amount: Triple<number>
   cycle(): string
+  setTimeFlow(enabled: boolean): void
   currentName(): string
   update(dt: number, t: number, eye: T.Vector3): number
 }
@@ -114,13 +91,22 @@ export function createAtmosphere(scene: T.Scene, config: SkyConfig): SkyControll
   shadow.camera.updateProjectionMatrix()
   scene.add(sun, sun.target, hemisphere)
 
-  const haze = (scene.fog = new T.FogExp2(config.fog[config.defaultIndex ?? 0], config.fogDensity[config.defaultIndex ?? 0]))
+  const haze = (scene.fog = new T.FogExp2(
+    config.fog[config.defaultIndex ?? 0],
+    config.fogDensity[config.defaultIndex ?? 0],
+  ))
   const tex = createNoiseTexture(config.noiseSeed ?? 78)
-  const sunDir = new T.Vector3()
+  const orbit = solarClock(config)
+  const { amount, key } = orbit
+  const turns = { value: orbit.turns },
+    twilight = { value: 0 }
+  const veil = new T.Vector3()
   const timeUniform = { value: 0 }
   const nightUniform = { value: config.nightWeights[config.defaultIndex ?? 0] }
 
-  const makeSRGB = (vals: Triple<number>) => vals.map((c) => new T.Color(c).convertLinearToSRGB()) as Triple<T.Color>
+  atmosphere.set(scene, { tex, key, clock: timeUniform, night: nightUniform, haze: haze.color, veil })
+  const makeSRGB = (vals: Triple<number>) =>
+    vals.map((c) => new T.Color(c).convertLinearToSRGB()) as Triple<T.Color>
   const makeLinear = (vals: Triple<number>) => vals.map((c) => new T.Color(c)) as Triple<T.Color>
 
   const zenithVals = makeSRGB(config.zenith)
@@ -141,8 +127,12 @@ export function createAtmosphere(scene: T.Scene, config: SkyConfig): SkyControll
     new T.SphereGeometry(460, 48, 24),
     new T.ShaderMaterial({
       uniforms: {
-        tex: { value: tex },
-        sun: { value: sunDir },
+        airMap: { value: tex },
+        sun: { value: orbit.daylight },
+        moon: { value: orbit.moon },
+        fullMoon: { value: config.fullMoon ?? false },
+        turns,
+        twilight,
         time: timeUniform,
         night: nightUniform,
         zenith: { value: zenith },
@@ -159,12 +149,21 @@ export function createAtmosphere(scene: T.Scene, config: SkyConfig): SkyControll
       fragmentShader: skyFragment,
     }),
   )
+  sky.name = 'sky-dome'
   sky.renderOrder = -100
   scene.add(sky)
+  sky.material.addEventListener('dispose', () => {
+    if (atmosphere.get(scene)?.tex === tex) atmosphere.delete(scene)
+  })
 
-  let target: number = config.defaultIndex ?? 0
-  const amount: Triple<number> = [0, 0, 0]
-  amount[target] = 1
+  const morning = {
+    top: new T.Color(0x729ac6).convertLinearToSRGB(),
+    horizon: new T.Color(0xffd5a5).convertLinearToSRGB(),
+    cloud: new T.Color(0xffebca).convertLinearToSRGB(),
+    shadow: new T.Color(0xcd9aa5).convertLinearToSRGB(),
+    fog: new T.Color(0xf4c7b6),
+    glow: new T.Color(0xffd7ab),
+  }
 
   const blendColor = (out: T.Color, colors: Triple<T.Color>) => {
     out.setRGB(
@@ -179,21 +178,24 @@ export function createAtmosphere(scene: T.Scene, config: SkyConfig): SkyControll
   return {
     times: config.times,
     tex,
-    sunDir,
+    get hour() {
+      return orbit.hour
+    },
+    keyDir: key,
+    sunDir: orbit.daylight,
+    moonDir: orbit.moon,
     horizon,
     timeUniform,
     nightUniform,
     amount,
-    cycle() {
-      target = (target + 1) % 3
-      return config.times[target]
-    },
-    currentName() {
-      return config.times[target]
-    },
+    cycle: orbit.cycle,
+    setTimeFlow: orbit.setTimeFlow,
+    currentName: orbit.currentName,
     update(dt: number, t: number, eye: T.Vector3) {
-      const k = 1 - Math.exp(-dt * 1.38)
-      for (let i = 0; i < 3; i++) amount[i] = mix(amount[i], Number(i === target), k)
+      const { dawn, blush, dark, moonWeight } = orbit.advance(dt)
+      turns.value = orbit.turns
+      twilight.value = blush
+      veil.set(config.cloudDensity ?? 0, config.cloudClear ?? 0.35, blush)
       timeUniform.value = t
       nightUniform.value = blendNumber(config.nightWeights)
       blendColor(zenith, zenithVals)
@@ -201,18 +203,24 @@ export function createAtmosphere(scene: T.Scene, config: SkyConfig): SkyControll
       blendColor(cloudLight, cloudLightVals)
       blendColor(cloudShade, cloudShadeVals)
       sky.position.copy(eye)
-      sunDir.set(0, 0, 0)
-      for (let i = 0; i < 3; i++) sunDir.addScaledVector(config.directions[i], amount[i])
-      sunDir.normalize()
+      zenith.lerp(morning.top, dawn * 0.8)
+      horizon.lerp(morning.horizon, dawn * 0.93)
+      cloudLight.lerp(morning.cloud, dawn * 0.91)
+      cloudShade.lerp(morning.shadow, dawn * 0.83)
       sun.target.position.copy(eye).round()
-      sun.position.copy(sun.target.position).addScaledVector(sunDir, 98)
+      sun.position.copy(sun.target.position).addScaledVector(key, 98)
       blendColor(sun.color, daylightVals)
-      sun.intensity = blendNumber(config.sunIntensity)
+      sun.color.lerp(morning.glow, dawn * 0.74)
+      // As the key crosses the horizon the sky briefly supplies most of
+      // the fill light. This softens the handoff to the moon's shadows.
+      const exchange = 4 * moonWeight * (1 - moonWeight)
+      sun.intensity = blendNumber(config.sunIntensity) * (1 - 0.72 * exchange) * (1 - 0.36 * blush)
       blendColor(hemisphere.color, ambientVals)
-      hemisphere.intensity = blendNumber(config.ambientIntensity)
+      hemisphere.intensity = blendNumber(config.ambientIntensity) * (1 + 0.07 * exchange - 0.056 * (1 - dark))
       blendColor(hemisphere.groundColor, groundVals)
-      haze.density = blendNumber(config.fogDensity)
+      haze.density = blendNumber(config.fogDensity) * (0.89 + 0.19 * dawn + 0.075 * blush)
       blendColor(haze.color, fogVals)
+      haze.color.lerp(morning.fog, dawn * 0.79)
       return nightUniform.value
     },
   }

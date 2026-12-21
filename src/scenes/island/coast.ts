@@ -1,9 +1,11 @@
+import { seaLevel } from './surf'
+import { flights } from '../../core/birds'
 import * as T from 'three'
-import { Batch, random, type XYZ } from '../../core/shapes'
+import { type XYZ } from '../../core/shapes'
+import { Model, brass, iron } from '../../core/model'
+import { offshore } from './islets'
 
-export function seascape(scene: T.Scene) {
-  const rnd = random(501)
-  const cliffs = new Batch()
+export function seascape(scene: T.Scene, leaves: T.Material) {
   const stacks = [
     [-103, -119, 21, 24],
     [-84, -133, 13, 11],
@@ -20,24 +22,7 @@ export function seascape(scene: T.Scene) {
     [14, 152, 68, 29],
     [-68, 105, 15, 13],
   ]
-  for (const [x, z, s, h] of stacks) {
-    for (let j = 0; j < 7; j++) {
-      const size = 1 - j * 0.08,
-        a = j * 2.4,
-        u = x + Math.cos(a) * j * 0.23 * s,
-        v = z + Math.sin(a) * j * 0.25 * s
-      const top = h * size * (0.78 + rnd() * 0.28)
-      const r = s * size
-      cliffs.lump(0x536573, [u, -0.9, v], [r, top, r * 0.8], [0.14, a, 0.17], 1, 0.34)
-      cliffs.lump(0x466c5a, [u, top * 0.47, v], [r * 0.72, top * 0.55, r * 0.53], [0.13, a, 0.12], 1, 0.2)
-      for (let i = 0; i < 7; i++) {
-        const px = u + r * (rnd() - 0.5) * 0.7,
-          pz = v + r * (rnd() - 0.5) * 0.57
-        cliffs.tube(0x2c5e53, [px, top * 0.88, pz], 0, 0.52 + rnd() * 0.75, top * 0.38 + 1.7, 5)
-      }
-    }
-  }
-  cliffs.build(scene, false)
+  offshore(scene, stacks, leaves)
 
   const boats = [
     [-34, -74, 1.23],
@@ -46,61 +31,93 @@ export function seascape(scene: T.Scene) {
     [-20, 108, 1],
     [91, -81, 0.7],
   ].map(([x, z, s], i) => {
-    const b = new Batch()
-    b.lump(0x6e3c2a, [0, 0.19, 0], [3.3, 0.6, 1.28], [0, 0, 0], 1)
-    b.box(0xf7e9ba, [0, 0.67, 0], [4.9, 0.14, 1.22])
-    b.rod(0x885333, [0, 0.5, 0], [0, 8.6, 0], 0.056)
-    b.face(0xfffbdb, [-0.09, 8, 0], [-2.4, 1.24, 0], [-0.09, 1.17, 0.36])
-    b.face(0xfff5ce, [0.1, 7.42, 0], [0.1, 1.36, 0.24], [2.73, 1.45, 0])
-    b.face(0xe46436, [0, 8.6, 0], [-1.34, 8.31, 0], [0, 8, 0])
+    const b = new Model(true)
+    // Sheer line and caulked strakes follow the same tapered hull.
+    const sidePoint = (u: number, v: number, side: number): XYZ => {
+      const width = (1 - 0.88 * Math.pow(Math.abs(u), 2.4)) * (1 - 0.36 * Math.pow(1 - v, 2))
+      return [u * (2.89 + 0.43 * v), -0.38 + v * (1.12 + 0.15 * u * u), side * width]
+    }
+    for (let j = 0; j < 24; j++) {
+      const u = j / 12 - 1,
+        v = (j + 1) / 12 - 1
+      for (const side of [-1, 1]) {
+        for (let h = 0; h < 7; h++) {
+          const c = [0x832f26, 0xb8442e, 0x203944, 0x315861, 0x42757b, 0xffe3ad, 0x69392a][h]
+          const a = sidePoint(u, h / 7, side),
+            e = sidePoint(v, h / 7, side),
+            f = sidePoint(v, (h + 1) / 7, side),
+            d = sidePoint(u, (h + 1) / 7, side)
+          b.face(c, a, e, d)
+          b.face(c, e, f, d)
+        }
+        const deck = sidePoint(u, 1, side)
+        b.rod(0xd2a675, deck, sidePoint(v, 1, side), 0.029)
+        if (j % 4 === 0) b.rod(iron, deck, [deck[0], deck[1] + 0.29, deck[2]], 0.014)
+      }
+      const a = sidePoint(u, 1, -1),
+        d = sidePoint(u, 1, 1),
+        e = sidePoint(v, 1, -1),
+        f = sidePoint(v, 1, 1)
+      b.face(0xd69a60, a, e, d)
+      b.face(0xd69a60, d, e, f)
+    }
+    b.box(0xffefd2, [-0.46, 0.951, 0], [1.27, 0.49, 1.015])
+    b.box(0x983e2f, [-0.46, 1.193, 0], [1.41, 0.073, 1.13])
+    for (const s of [-1, 1]) {
+      b.rod(0x81482d, sidePoint(s, 0, 0), sidePoint(s, 1, 0), 0.126)
+      const rail = Array.from({ length: 7 }, (_, k): XYZ => {
+        const [a, h, d] = sidePoint(k / 3 - 1, 1, s)
+        return [a, h + 0.29, d]
+      })
+      b.curve(0xeebf85, rail, 0.017, 24)
+      for (let k = 0; k < 3; k++) b.box(0x305264, [-0.849 + k * 0.4, 0.96, s * 0.521], [0.29, 0.167, 0.037])
+    }
+    b.rod(iron, [-1.94, 0.76, 0.13], [-1.94, 1.02, 0.13], 0.024)
+    b.tube(brass, [-1.94, 1.043, 0.13], 0.11, 0.134, 0.073)
+    b.lump(0xe2753e, [-1.623, 0.868, 0.743], [0.181, 0.182, 0.179], undefined, 2)
+    b.rod(0x885333, [0, 0.5, 0], [0, 8.6, 0], 0.048)
+    b.rod(0x704034, [0, 1.23, 0], [-2.48, 1.23, 0], 0.04)
+    b.rod(0x705448, [0, 7.98, 0], [2.9, 0.64, 0], 0.019)
+    // Panels share a curved belly. A narrow warm seam catches the light.
+    for (const side of [-1, 1]) {
+      const lift = side < 0 ? 8.04 : 7.61
+      const corner = (t: number): XYZ => [
+        side * (0.08 + t * (side < 0 ? 2.34 : 2.57)),
+        1.27 + 0.12 * t,
+        0.07 + 0.48 * Math.sin(t * Math.PI),
+      ]
+      for (let j = 0; j < 9; j++) {
+        b.face(
+          j === 7 ? (side < 0 ? 0xcc623b : 0x468892) : side < 0 ? 0xfffbde : 0xffefc1,
+          [side * 0.07, lift, 0],
+          corner(j / 9),
+          corner((j + 1) / 9),
+        )
+      }
+    }
+    b.face(0xd65c39, [0, 8.58, 0], [-1.31, 8.26, 0.11], [0, 8.1, 0])
     const m = b.build(scene, false, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }))
     m.scale.setScalar(s)
     m.position.set(x, 0, z)
-    m.rotation.y = 0.12 + i * 0.37
+    m.rotation.y = i === 0 ? 0.916 : 0.12 + i * 0.37
     return m
   })
-  const wingPoints: XYZ[] = [
-    [0, 0, 0.14],
-    [0.52, 0.32, 0],
-    [0.32, 0.15, -0.16],
-    [0.32, 0.15, -0.16],
-    [0.52, 0.32, 0],
-    [1.05, 0.09, -0.18],
-    [0, -0.06, -0.31],
-    [0, 0, 0.14],
-    [0.32, 0.15, -0.16],
-  ]
-  const g = new T.BufferGeometry()
-  g.setAttribute('position', new T.Float32BufferAttribute(wingPoints.flat(), 3))
-  const wings = new T.MeshBasicMaterial({ color: 0x344c54, side: T.DoubleSide })
-  const flock = Array.from({ length: 12 }, (_, i) => {
-    const body = new T.Group(),
-      left = new T.Mesh(g, wings),
-      right = new T.Mesh(g, wings)
-    left.scale.x = -1
-    body.add(left, right)
-    scene.add(body)
-    const v = 0.72 + rnd() * 0.4
-    body.scale.setScalar(v)
-    return { body, left, right, i, phase: rnd() * 6 }
-  })
-  return (time: number) => {
-    boats.forEach((b, i) => {
-      b.position.y = 0.11 * Math.sin(time * 1.03 + i * 9)
-      b.rotation.z = 0.064 * Math.sin(time * 0.92 + i)
+  const gulls = flights(scene, true)
+  const boatTarget = new T.Vector3()
+  function update(time: number) {
+    boats.forEach((b) => {
+      const { x, z } = b.position
+      const dx = Math.cos(b.rotation.y) * 1.6,
+        dz = -Math.sin(b.rotation.y) * 1.6
+      const fore = seaLevel(x + dx, z + dz, time),
+        aft = seaLevel(x - dx, z - dz, time)
+      b.position.y = seaLevel(x, z, time) * 0.6 + 0.2 * (fore + aft)
+      b.rotation.z = (fore - aft) / 3.2
     })
-    for (const { body, left, right, i, phase } of flock) {
-      const t = phase + time * 0.076
-      const high = i < 6
-      body.position.set(
-        (high ? -30 : -55) + Math.sin(t) * 12,
-        (high ? 33 : 13) + Math.sin(phase * 11) * 4 + Math.cos(t * 2),
-        (high ? -68 : 8) + Math.cos(t) * 19,
-      )
-      body.rotation.y = -t + Math.PI * 0.5
-      body.rotation.z = 0.17 * Math.sin(t * 3.2)
-      left.rotation.z = 0.26 * Math.sin(time * 4 + phase) * Math.max(0, Math.sin(t * 6))
-      right.rotation.z = -left.rotation.z
-    }
+    boatTarget.copy(boats[0].position)
+    boatTarget.y += 5.27
+    gulls.update(time)
   }
+  update(0)
+  return { update, boatTarget, gull: gulls.lead }
 }

@@ -1,3 +1,6 @@
+import { curtains, quilt } from '../../core/linen'
+import { book, budVase, flowerBox as plantWindow, fountainPen } from '../../core/props'
+import { cushion, deskLampBase, pottery } from '../../core/details'
 import { Model, bark, brass, iron, oak, pine, type Point } from '../../core/model'
 
 export const cabin: Point = [-8, 11.5, 1]
@@ -9,30 +12,20 @@ const terracotta = 0xbf583d
 
 function windowBay(m: Model, width: number, flowerBox = false) {
   const w = 1.22
-  m.box(plaster, [0, 0.5, 0], [width, 1, 0.16])
-  m.box(plaster, [0, 2.46, 0], [width, 0.68, 0.16])
+  m.box(plaster, [0, 0.5, 0], [width, 1.028, 0.16])
+  m.box(plaster, [0, 2.46, 0], [width, 0.715, 0.16])
   for (const sign of [-1, 1]) {
     m.box(plaster, [(sign * (width + w)) / 4, 1.56, 0], [(width - w) / 2, 1.12, 0.16])
     m.box(oak, [(sign * w) / 2, 1.56, 0], [0.1, 1.3, 0.23])
     m.box(oak, [0, 1.56 + sign * 0.57, 0.03], [w + 0.28, 0.1, 0.33])
   }
-  m.box(pine, [0, 1.56, 0.01], [0.05, 1.1, 0.12])
+  m.box(pine, [0, 1.56, 0.01], [0.05, 1.14, 0.12])
   m.box(pine, [0, 1.6, 0.01], [1.15, 0.05, 0.12])
+  curtains(m, 0xf4deb2)
   if (!flowerBox) return
   m.box(green, [0, 0.81, 0.21], [1.28, 0.22, 0.29])
   m.box(0x508b80, [0, 0.908, 0.21], [1.34, 0.055, 0.34])
-  for (let i = 0; i < 11; i++) {
-    const x = (i - 5) * 0.107
-    const z = 0.26 + Math.sin(i * 3) * 0.05
-    m.stone(i % 3 ? 0x6d913a : 0x4e713a, [x, 0.95, z], [0.11, 0.11, 0.115], i, true)
-    m.stone(
-      [0xffbd45, 0xff7850, 0xfff3c4][i % 3],
-      [x, 1.02 + Math.cos(i * 4) * 0.054, z],
-      [0.058, 0.059, 0.058],
-      i * 3,
-      true,
-    )
-  }
+  plantWindow(m)
 }
 
 function shell(m: Model) {
@@ -126,11 +119,11 @@ function inside(m: Model, luminous: Model) {
       m.box(ivory, [i * 0.236, 0.071, 0.36 + s * 0.762], [0.092, 0.008, 0.092], [0, Math.PI / 4, 0])
     }
   }
-  m.box(oak, [2.36, 0.28, -1.08], [1.22, 0.35, 2.32])
+  m.box(oak, [2.36, 0.322, -1.08], [1.22, 0.235, 2.32])
   m.box(ivory, [2.36, 0.51, -1.08], [1.18, 0.19, 2.28])
-  m.box(0x72a3a1, [2.36, 0.594, -0.776], [1.21, 0.18, 1.72])
-  m.box(green, [2.36, 0.682, -0.222], [1.22, 0.035, 0.27])
-  m.box(0xffefd2, [2.36, 0.67, -1.94], [0.82, 0.18, 0.42], [0.11, 0, 0])
+  m.at([2.36, 0, -1.08], 0, () => quilt(m))
+  cushion(m, [2.36, 0.697, -1.92], -0.035, [0.91, 0.249, 0.46], 0xffefd2, 0xd1ac83)
+  m.box(bark, [2.36, 0.472, 0.104], [1.25, 0.049, 0.052])
   m.box(bark, [-2.85, 0.625, 1.49], [0.45, 1.15, 1.24])
   for (let r = 0; r < 3; r++) {
     m.box(oak, [-2.765, 0.45 + r * 0.38, 1.49], [0.47, 0.057, 1.28])
@@ -150,30 +143,22 @@ function inside(m: Model, luminous: Model) {
     }
   m.at([0.115, 0.841, -1.715], -0.146, () => {
     m.box(0xfff5d6, [0, 0, 0], [0.391, 0.012, 0.457])
-    for (let j = 0; j < 5; j++) {
-      const w = j === 4 ? 0.118 : 0.25
-      m.box(0x94755a, [-0.125 + w / 2, 0.007, -0.124 + j * 0.048], [w, 0.002, 0.008])
-    }
-    m.box(0xb74232, [0.11, 0.007, 0.139], [0.05, 0.003, 0.05])
-    m.rod(iron, [0.25, 0.012, -0.103], [0.302, 0.012, 0.171], 0.014)
   })
-  m.box(green, [0.778, 0.872, -1.975], [0.407, 0.076, 0.313])
-  m.box(terracotta, [0.774, 0.948, -1.931], [0.368, 0.076, 0.302], [0, 0.14, 0])
-  m.rod(brass, [-0.742, 0.832, -1.93], [-0.742, 0.894, -1.93], 0.164, 0.11)
+  fountainPen(m, [0.401, 0.835, -1.716], 0.21)
+  book(m, [0.773, 0.835, -1.975], 0, green, 0.407, 0.31, 0.076)
+  book(m, [0.774, 0.911, -1.93], 0.14, terracotta, 0.37, 0.28, 0.07)
+  pottery(m, [0.729, 0.836, -1.586], 0x325b79, 0x713e23, true)
+  budVase(m, [-0.423, 0.835, -2.042])
+  deskLampBase(m, [-0.742, 0.834, -1.93])
   m.rod(brass, [-0.742, 0.894, -1.93], [-0.742, 1.427, -1.93], 0.029)
   luminous.rod(0xffd47f, [-0.742, 1.184, -1.93], [-0.742, 1.454, -1.93], 0.251, 0.14, 12)
   m.rod(brass, [-0.742, 1.169, -1.93], [-0.742, 1.189, -1.93], 0.256, 0.256, 12)
   m.rod(brass, [-0.742, 1.446, -1.93], [-0.742, 1.468, -1.93], 0.144, 0.144, 12)
   m.box(oak, [0, 1.793, -2.287], [1.17, 0.81, 0.068])
   m.box(ivory, [0, 1.793, -2.249], [1.09, 0.724, 0.017])
-  m.box(0x9ccdd0, [0, 1.793, -2.238], [0.92, 0.572, 0.013])
-  m.rod(0xffd173, [0.197, 1.922, -2.229], [0.197, 1.922, -2.216], 0.103, 0.103, 16)
-  m.box(green, [0, 1.625, -2.221], [0.92, 0.233, 0.022])
-  m.box(terracotta, [-0.148, 1.648, -2.208], [0.242, 0.028, 0.007])
-  m.face(ivory, [-0.248, 1.679, -2.201], [-0.138, 1.679, -2.201], [-0.138, 1.929, -2.201])
-  m.face(ivory, [-0.12, 1.679, -2.201], [-0.055, 1.679, -2.201], [-0.12, 1.848, -2.201])
-  for (let i = 0; i < 4; i++) {
-    m.box(0xe9c386, [0.197, 1.711 - 0.044 * i, -2.207], [0.144 - 0.037 * i, 0.011, 0.007])
+  for (const s of [-1, 1]) {
+    m.box(bark, [s * 0.554, 1.793, -2.244], [0.032, 0.774, 0.035])
+    m.box(bark, [0, 1.793 + s * 0.375, -2.244], [1.11, 0.028, 0.035])
   }
 }
 
@@ -183,7 +168,7 @@ export function buildCabin(camp: Model, light: Model) {
     roof(camp)
     light.at(cabin, 0, () => inside(camp, light))
   })
-  const leaf = new Model()
+  const leaf = new Model(true)
   leaf.box(bark, [0.72, 1.105, 0], [1.43, 2.12, 0.104])
   for (const s of [-1, 1]) {
     for (let i = 0; i < 7; i++) {

@@ -1,9 +1,12 @@
+import { inValley } from '../../core/extent'
 import * as T from 'three'
 import { createAtmosphere } from '../../core/atmosphere'
 import { ColliderSet } from '../../core/craft'
 import { disposeScene } from '../../core/dispose'
 import { InteractionList } from '../../core/interact'
 import { silentAudioFrame, type Action, type SceneDescriptor, type SceneInstance } from '../../core/scene'
+import { feedTrayPos, feedingSpot } from './feeding'
+import { windNotesPos } from './windNotes'
 import {
   buildCourtyardArchitecture,
   courtyardSeats,
@@ -22,9 +25,10 @@ import {
   onPavilionSteps,
   pathX,
   surface,
+  waterY,
 } from './terrain'
 
-export { pathX, floor, lanternSwitchPos, windChimePos, teaTablePos }
+export { pathX, floor, lanternSwitchPos, windChimePos, teaTablePos, feedTrayPos, windNotesPos }
 
 const autumnNotes = [
   '红叶落进水里之前，\n会先在水面上停一秒。',
@@ -41,17 +45,18 @@ export function createCourtyardScene(scene: T.Scene): SceneInstance & {
     times: ['朗秋午后', '晚霞染枫', '静夜庭灯'],
     defaultIndex: 0,
     nightWeights: [0, 0.48, 0.96],
-    zenith: [0x2a76ad, 0x5d4474, 0x0f172e],
+    zenith: [0x699fbb, 0x5d4474, 0x0f172e],
     horizon: [0xf7e7c8, 0xf29568, 0x3a4d66],
     cloudLight: [0xfff6e0, 0xffbe86, 0x425673],
     cloudShade: [0xbcc7cf, 0xa86464, 0x222f46],
     daylight: [0xffe7bd, 0xff9d5c, 0x8fb4f0],
-    ambient: [0xe6f0f5, 0xf7c3a3, 0x7a92c4],
-    ground: [0xd4b68c, 0xc28f6e, 0x435275],
-    fog: [0xd9d8c9, 0xdfa282, 0x28364d],
-    sunIntensity: [2.25, 2.55, 0.85],
-    ambientIntensity: [1.75, 1.45, 0.84],
-    fogDensity: [0.0072, 0.0094, 0.0145],
+    ambient: [0xd6e9ff, 0xf7c3a3, 0x7a92c4],
+    ground: [0xefbd95, 0xc28f6e, 0x435275],
+    fog: [0xe6dbc9, 0xdaa38d, 0x394961],
+    sunIntensity: [2.61, 2.55, 0.85],
+    ambientIntensity: [1.82, 1.45, 0.84],
+    fogDensity: [0.0148, 0.0165, 0.019],
+    shadowSpan: 32,
     directions: [
       new T.Vector3(-0.76, 0.82, 0.44),
       new T.Vector3(-0.88, 0.22, -0.42),
@@ -61,32 +66,52 @@ export function createCourtyardScene(scene: T.Scene): SceneInstance & {
   })
 
   const flora = makeCourtyardTerrain(scene, colliders)
-  const animatePond = createPondAndLeaves(scene, sky)
+  const pond = createPondAndLeaves(scene, sky)
   const arch = buildCourtyardArchitecture(scene, colliders)
 
   let lanternsLit = true
   let page = 0
 
-  const lanternTarget = new T.Vector3(
-    lanternSwitchPos[0],
-    ground(lanternSwitchPos[0], lanternSwitchPos[2]) + 1.5,
-    lanternSwitchPos[2],
-  )
   const chimeTarget = new T.Vector3(windChimePos[0], windChimePos[1] - 0.1, windChimePos[2])
   const teaTarget = new T.Vector3(teaTablePos[0] + 0.36, teaTablePos[1] + 0.55, teaTablePos[2] + 0.05)
   const pondCenter = new T.Vector3(0, 3.6, -2.5)
 
   const interactions = new InteractionList()
-  interactions.add(
-    {
-      point: lanternTarget,
+  for (const [x, z] of arch.pillars) interactions.pillar(x, z, 4.28, 7.58, 0.155)
+  for (const [x, z] of arch.lanternPositions) {
+    interactions.add({
+      point: new T.Vector3(x, ground(x, z) + 1.52, z),
       range: 3.4,
       radius: 0.78,
       label: () => (lanternsLit ? '熄灭庭院石灯笼' : '点亮庭院石灯笼'),
       use: (): Action => {
         lanternsLit = !lanternsLit
-        return { kind: 'toast', text: lanternsLit ? '庭院石灯笼已逐一亮起' : '庭院石灯笼已熄灭' }
+        return { kind: 'toast', text: lanternsLit ? '庭院石灯笼已亮起' : '庭院石灯笼已熄灭' }
       },
+    })
+  }
+  // Feed by either looking at the lacquer tray or watching the koi below it.
+  const feedTarget = new T.Vector3(...feedTrayPos)
+  for (const point of [feedTarget, new T.Vector3(feedingSpot.x, waterY, feedingSpot.y)]) {
+    interactions.add({
+      point,
+      range: 5.4,
+      radius: 0.77,
+      when: (eye) => onBridge(eye.x, eye.z) && eye.distanceToSquared(feedTarget) < 10 && pond.ready(),
+      label: () => '往池里撒鱼食',
+      use: () => {
+        pond.scatter()
+        return { kind: 'toast', text: '撒下一把鱼食', sound: { kind: 'rustle' } }
+      },
+    })
+  }
+  interactions.add(
+    {
+      point: new T.Vector3(...windNotesPos),
+      range: 3.6,
+      radius: 0.96,
+      label: () => '读一张风里的短笺',
+      use: () => ({ kind: 'note', text: arch.readWindNote() }),
     },
     {
       point: chimeTarget,
@@ -117,7 +142,7 @@ export function createCourtyardScene(scene: T.Scene): SceneInstance & {
         kind: 'sit',
         eye: new T.Vector3(position[0], position[1] + 1.15, position[2]),
         yaw,
-        pitch: -0.08,
+        pitch: position[2] < -40 ? -0.135 : -0.08,
       }),
     })
   }
@@ -135,7 +160,7 @@ export function createCourtyardScene(scene: T.Scene): SceneInstance & {
       floor,
       surface,
       canWalk(x: number, z: number) {
-        // Only physical barriers block walking: bamboo garden fence, railings, pillars, water shore & steep rock slopes.
+        if (!inValley(x, z)) return false
         if (colliders.hits(x, z)) return false
         if (onBridge(x, z) || onPavilion(x, z) || onPavilionSteps(x, z)) return true
         if (inPond(x, z)) return false
@@ -149,18 +174,20 @@ export function createCourtyardScene(scene: T.Scene): SceneInstance & {
       camera.position.set(5.4 + 1.4 * narrow, 6.9 + 0.7 * narrow, 6.8 + 1.8 * narrow)
       camera.fov = 62 + 16 * narrow
       const yaw = 0.27 - 0.03 * narrow + (reduced ? 0 : 0.008 * Math.sin(clock * 0.16))
-      const pitch = -0.09 + 0.03 * narrow
+      const pitch = -0.05 + 0.03 * narrow
       camera.rotation.set(pitch, yaw, 0, 'YXZ')
     },
     cycleWeather: () => sky.cycle(),
+    setTimeFlow: sky.setTimeFlow,
     target: (eye, dir) => interactions.target(eye, dir),
     update(dt, clock, eye) {
       const night = sky.update(dt, clock, eye)
       flora.update(clock, eye)
-      animatePond(clock)
+      const splash = pond.update(dt, clock, eye)
       arch.update(dt, clock, night, lanternsLit)
       return {
         night,
+        event: splash ? { kind: 'water' } : undefined,
         audio: {
           ...silentAudioFrame(night),
           waterDistance: Math.max(0, eye.distanceTo(pondCenter) - 5.5),
@@ -179,7 +206,12 @@ export const courtyardScene: SceneDescriptor = {
   id: 'courtyard',
   name: '秋林庭院',
   english: 'Maple Courtyard',
-  subtitle: '穿过青石山门与红叶石阶，在锦鲤池畔的茶亭听风铃',
+  subtitle: '在朱桥上喂锦鲤，去茶亭听风铃，沿红叶石阶读一封风笺',
+  stops: [
+    { name: '锦鲤池', x: 0.5, z: -0.58, lookAt: [feedingSpot.x, waterY, feedingSpot.y] },
+    { name: '听风亭', x: 2.2, z: -9.8, lookAt: windChimePos },
+    { name: '风笺架', x: -10.6, z: -32.4, lookAt: windNotesPos },
+  ],
   returnLabel: '回到山门',
   themeColor: '#9c5a44',
   background: 'linear-gradient(#5386a6, #d9b08e 55%, #8a5640)',

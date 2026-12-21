@@ -1,7 +1,7 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'vite'
-import { Scene, PerspectiveCamera, Vector3 } from 'three'
+import { Scene, PerspectiveCamera, Raycaster, Vector3 } from 'three'
 
 const server = await createServer({
   configFile: false,
@@ -12,8 +12,18 @@ const server = await createServer({
 after(() => server.close())
 
 const { Walker } = await server.ssrLoadModule('/src/player/index.ts')
-const { createStationScene, pathX: stationPathX, floor: stationFloor, stovePos, radioPos, notebookPos, doorHinge } =
-  await server.ssrLoadModule('/src/scenes/station/index.ts')
+const {
+  createStationScene,
+  pathX: stationPathX,
+  floor: stationFloor,
+  stovePos,
+  radioPos,
+  notebookPos,
+  doorHinge,
+  snowmanPos,
+  starPos,
+  starSeat,
+} = await server.ssrLoadModule('/src/scenes/station/index.ts')
 const {
   createCourtyardScene,
   pathX: courtPathX,
@@ -21,6 +31,8 @@ const {
   lanternSwitchPos,
   windChimePos,
   teaTablePos,
+  feedTrayPos,
+  windNotesPos,
 } = await server.ssrLoadModule('/src/scenes/courtyard/index.ts')
 const {
   createHighlandScene,
@@ -28,11 +40,214 @@ const {
   floor: highFloor,
   bellPos,
   highlandScopePos,
+  kiteTarget,
+  picnicTarget,
   cabinDoorHinge,
   logbookPos,
   beaconSwitchPos,
 } = await server.ssrLoadModule('/src/scenes/highland/index.ts')
+const { daySeconds } = await server.ssrLoadModule('/src/core/daylight.ts')
+const { atmosphere } = await server.ssrLoadModule('/src/core/atmosphere.ts')
 const { scenes } = await server.ssrLoadModule('/src/scenes/index.ts')
+const { FoliageCell } = await server.ssrLoadModule('/src/core/foliage.ts')
+const { buildCypressTree, buildGinkgoTree, buildMapleTree, buildSpruceTree } =
+  await server.ssrLoadModule('/src/core/trees.ts')
+const { random } = await server.ssrLoadModule('/src/core/shapes.ts')
+
+const { LeafLayers } = await server.ssrLoadModule('/src/core/leafLayers.ts')
+const { ContactShadows, offsetPoint } = await server.ssrLoadModule('/src/core/shade.ts')
+const { disposeScene } = await server.ssrLoadModule('/src/core/dispose.ts')
+
+test('近处的叶片有弯曲的叶面，转身和变焦会更新可见枝叶，换景会释放缓冲', () => {
+  const scene = new Scene()
+  const original = scene.onBeforeRender
+  const layers = new LeafLayers()
+  const cell = new FoliageCell(7, layers)
+  const here = [0, 0, -4]
+  for (const species of ['oak', 'maple', 'ginkgo'])
+    cell.leafSpray(0xffce44, here, [0.7, 0.5, 0.7], 0.4, true, species)
+  cell.leafSpray(0xbbff55, [0, 0, 4], [0.4, 0.3, 0.4], 0.2, false, 'oak')
+  cell.bamboo(here, 0.24)
+  cell.pineSpray(0x285944, here, [0, -0.35, -5], 0.54)
+  // A tree planted as part of the far forest must still gain detail on approach.
+  cell.snowPineSpray(0x285944, [3, 0, -5], [3, -0.35, -6], 0.43, false)
+  layers.mount(scene, { value: 0 })
+  const cam = new PerspectiveCamera(70, 1.7, 0.045, 200)
+  function draw() {
+    cam.updateMatrixWorld()
+    cam.updateProjectionMatrix()
+    scene.onBeforeRender(null, scene, cam)
+  }
+  draw()
+  assert.equal(scene.children.length, 7)
+  for (const mesh of scene.children) {
+    assert.equal(mesh.visible, mesh.name !== 'near-sprig')
+    assert.equal(mesh.count, Number(mesh.visible))
+    for (const attr of Object.values(mesh.geometry.attributes)) assert.ok(attr.array.every(Number.isFinite))
+    mesh.geometry.computeBoundingBox()
+    assert.ok(
+      mesh.geometry.boundingBox
+        .getSize(new Vector3())
+        .toArray()
+        .every((x) => x > 0.1),
+    )
+  }
+  const maple = scene.getObjectByName('near-maple')
+  const basePose = maple.instanceMatrix.array.slice(0, 16)
+  for (const z of [4, 8, 4, 0]) {
+    cam.position.z = z
+    draw()
+    assert.equal(maple.count, 1)
+    assert.deepEqual(maple.instanceMatrix.array.slice(0, 16), basePose)
+  }
+  const version = maple.instanceMatrix.version
+  cam.position.y = 0.05
+  draw()
+  assert.equal(maple.instanceMatrix.version, version)
+  cam.fov = 8
+  draw()
+  assert.equal(scene.getObjectByName('near-snow').visible, false)
+  cam.rotation.y = Math.PI
+  draw()
+  assert.equal(maple.count, 0)
+  assert.equal(scene.getObjectByName('near-sprig').count, 1)
+  cam.position.x = 16
+  draw()
+  assert.ok(scene.children.every((m) => !m.visible && m.count === 0))
+  let released = false
+  maple.addEventListener('dispose', () => {
+    released = true
+  })
+  disposeScene(scene)
+  assert.ok(released)
+  assert.equal(scene.onBeforeRender, original)
+})
+
+test('接触影跟随同一米网格和地形对角线，旋转后仍以米为单位衰减', () => {
+  const scene = new Scene()
+  const shadows = new ContactShadows()
+  const floor = (x, z) => 0.4 * x * z + 0.13 * x
+  const yaw = 0.69
+  const origin = [1.13, 0, -0.74]
+  shadows.foot(origin, 0.14, 0.26, 0.18, 0.58, yaw, false, floor)
+  shadows.mount(scene)
+  const g = scene.getObjectByName('contact-shadows').geometry
+  const { position, shadowPatch, shadowStyle } = g.attributes
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i),
+      z = position.getZ(i)
+    assert.ok(Number.isInteger(x) && Number.isInteger(z))
+    assert.ok(Math.abs(position.getY(i) - floor(x, z) - 0.0014) < 1e-5)
+    const projected = offsetPoint(origin, yaw, shadowPatch.getX(i), shadowPatch.getY(i))
+    assert.ok(Math.hypot(x - projected[0], z - projected[2]) < 1e-5)
+    assert.ok(Math.abs(shadowStyle.getX(i) - 0.18) < 1e-5)
+  }
+  for (let i = 0; i < g.index.count; i += 6) {
+    const b = g.index.getX(i + 1),
+      c = g.index.getX(i + 2)
+    assert.equal(position.getX(b) + position.getZ(b), position.getX(c) + position.getZ(c))
+  }
+  disposeScene(scene)
+})
+
+test('三张高地长椅的四脚均落在步行面上，观景台下方不露草坡', async () => {
+  const { highlandSeats } = await server.ssrLoadModule('/src/scenes/highland/structures.ts')
+  const { ground } = await server.ssrLoadModule('/src/scenes/highland/terrain.ts')
+  for (const { position, yaw } of highlandSeats)
+    for (const dx of [-0.82, 0.82])
+      for (const dz of [-0.251, 0.24]) {
+        const [x, y, z] = offsetPoint(position, yaw, dx, dz)
+        assert.ok(Math.abs(highFloor(x, z) - y) < 0.002)
+      }
+  assert.ok(Math.abs(highFloor(0, -24.49) - highFloor(0, -24.51)) < 0.08)
+  for (let x = -4.8; x < 4.81; x += 0.4) for (let z = -30.5; z < -24.49; z += 0.4) assert.ok(ground(x, z) < 32.17)
+})
+
+test('海岸柏树从近到远使用独立的鳞叶，枝叶不复用竹叶实例', () => {
+  for (const detailed of [true, false]) {
+    const cellLayers = new LeafLayers()
+    const tree = new FoliageCell(8, cellLayers)
+    const scene = new Scene()
+    buildCypressTree(tree, 0, 0, 0, 6, random(22), detailed)
+    tree.finish(scene)
+    cellLayers.mount(scene, { value: 0 })
+    assert.ok(!scene.children.some((child) => child.isInstancedMesh))
+    const leaves = scene.children.find((m) => m.geometry.hasAttribute('uv')).geometry
+    const { uv, position } = leaves.attributes
+    assert.ok(uv.count > 0 && position.array.every(Number.isFinite))
+    for (let i = 0; i < uv.count; i++) {
+      assert.ok(uv.getX(i) > 0.5 && uv.getY(i) < 0.5)
+    }
+    leaves.computeBoundingBox()
+    assert.ok(leaves.boundingBox.min.y > 0.5 && leaves.boundingBox.max.y > 5)
+    disposeScene(scene)
+  }
+})
+
+test('不同叶色的枫树和银杏使用各自的叶形，松树内层与梢头也使用针叶', () => {
+  for (const detailed of [true, false]) {
+    for (const [build, tile] of [
+      [buildMapleTree, 0],
+      [buildGinkgoTree, 1],
+    ]) {
+      const cell = new FoliageCell(12)
+      const scene = new Scene()
+      build(cell, 0, 0, 0, 7, random(98), detailed)
+      cell.finish(scene)
+      const uv = scene.children.find((mesh) => mesh.geometry.hasAttribute('uv')).geometry.attributes.uv
+      assert.ok(uv.count > 0)
+      for (let i = 0; i < uv.count; i++) {
+        assert.equal(Math.floor(uv.getX(i) * 2), tile)
+        assert.ok(uv.getY(i) < 0.5)
+      }
+    }
+    const cell = new FoliageCell(15)
+    cell.lump = () => assert.fail('松树内部不应使用实心多面体')
+    const tips = []
+    const spray = cell.pineSpray.bind(cell)
+    cell.pineSpray = (color, root, tip, width, detail) => {
+      tips.push(tip[1])
+      spray(color, root, tip, width, detail)
+    }
+    buildSpruceTree(cell, 0, 0, 0, 7, random(80), false, detailed)
+    assert.ok(Math.max(...tips) >= 7)
+  }
+})
+
+test('树干与弯枝的每条边均由相邻三角形反向共用，接点的颜色和法线连续', async () => {
+  const { bough, limb } = await server.ssrLoadModule('/src/core/bough.ts')
+  const path = [
+    [[0, 0, 0], 0.27, 0x543929],
+    [[0.07, 1.65, -0.1], 0.18, 0x614836],
+    [[0.85, 2.44, 0.27], 0.065, 0x70513a],
+  ]
+  for (const draw of [
+    (m) => bough(m, path, 15),
+    (m) => limb(m, ...path, true, 0.28),
+    (m) => limb(m, ...path, false, 0.28),
+  ]) {
+    const cell = new FoliageCell(9)
+    draw(cell)
+    const scene = new Scene()
+    cell.finish(scene)
+    const { position, normal, color } = scene.children[0].geometry.attributes
+    const data = new Map(),
+      edges = new Set()
+    const key = (attr, i) => new Vector3().fromBufferAttribute(attr, i).toArray().join(',')
+    for (let i = 0; i < position.count; i++) {
+      const p = key(position, i),
+        q = key(position, i % 3 === 2 ? i - 2 : i + 1)
+      assert.notEqual(p, q)
+      const value = [key(normal, i), key(color, i)]
+      if (data.has(p)) assert.deepEqual(data.get(p), value)
+      data.set(p, value)
+      assert.ok(!edges.has(p + '>' + q))
+      if (!edges.delete(q + '>' + p)) edges.add(p + '>' + q)
+    }
+    assert.ok(data.size > 10)
+    assert.equal(edges.size, 0)
+  }
+})
 
 function interactAt(instance, x, z, targetPoint) {
   assert.ok(instance.terrain.canWalk(x, z), `Blocked viewpoint [${x}, ${z}]`)
@@ -69,6 +284,36 @@ test('雪夜小站：从雪道走上木月台并抵达北侧信号观景台', ()
   assert.equal(station.terrain.canWalk(-24, 10), true)
   station.dispose()
   assert.equal(scene.children.length, 0)
+})
+
+test('雪夜小站：候车室内外开门后，门洞内没有遮挡视线的立柱或碰撞体', () => {
+  const scene = new Scene()
+  const station = createStationScene(scene)
+  const meshes = scene.children.filter((o) => o.isMesh && !o.isInstancedMesh)
+  const [hingeX, floorY, hingeZ] = doorHinge
+  const centerZ = hingeZ + 0.7
+  const ray = new Raycaster(new Vector3(), new Vector3(-1, 0, 0), 0, 3.4)
+  const checkOpening = () => {
+    scene.updateMatrixWorld(true)
+    for (const z of [centerZ - 0.3, centerZ, centerZ + 0.3]) {
+      for (const height of [0.35, 1.15, 1.62, 2]) {
+        ray.ray.origin.set(-0.8, floorY + height, z)
+        assert.equal(ray.intersectObjects(meshes, false).length, 0, `Blocked at z=${z}, height=${height}`)
+      }
+      for (let x = -0.8; x >= -4.2; x -= 0.1) assert.ok(station.terrain.canWalk(x, z))
+    }
+  }
+  for (const side of [1, -1]) {
+    const x = hingeX + side * 1.6
+    const eye = new Vector3(x, floorY + 1.62, centerZ)
+    interactAt(station, x, centerZ, [hingeX, floorY + 1.15, centerZ])
+    station.update(1.2, 1.2, eye)
+    checkOpening()
+    interactAt(station, x, centerZ, [hingeX - side * 0.7, floorY + 1.15, hingeZ])
+    station.update(1.2, 2.4, eye)
+    assert.equal(station.terrain.canWalk(hingeX, centerZ), false)
+  }
+  station.dispose()
 })
 
 test('雪夜小站：候车室开关门、炭火炉、留言本、电台与长椅互动及天色切换', () => {
@@ -149,9 +394,17 @@ test('秋林庭院：从山门经石阶与曲木桥走到茶亭并完成全部�
 
   // Stone lantern toggle.
   assert.equal(court.lanternsLit(), true)
-  interactAt(court, 0.6, 5.3, [lanternSwitchPos[0], court.terrain.ground(lanternSwitchPos[0], lanternSwitchPos[2]) + 1.5, lanternSwitchPos[2]])
+  interactAt(court, 0.6, 5.3, [
+    lanternSwitchPos[0],
+    court.terrain.ground(lanternSwitchPos[0], lanternSwitchPos[2]) + 1.5,
+    lanternSwitchPos[2],
+  ])
   assert.equal(court.lanternsLit(), false)
-  interactAt(court, 0.6, 5.3, [lanternSwitchPos[0], court.terrain.ground(lanternSwitchPos[0], lanternSwitchPos[2]) + 1.5, lanternSwitchPos[2]])
+  interactAt(court, 0.6, 5.3, [
+    lanternSwitchPos[0],
+    court.terrain.ground(lanternSwitchPos[0], lanternSwitchPos[2]) + 1.5,
+    lanternSwitchPos[2],
+  ])
   assert.equal(court.lanternsLit(), true)
 
   // Wind chime returns chime sound event.
@@ -174,6 +427,58 @@ test('秋林庭院：从山门经石阶与曲木桥走到茶亭并完成全部�
 
   court.dispose()
   assert.equal(scene.children.length, 0)
+})
+
+test('云海风车：三座风车的叶片整圈避开外廊并留出通行高度', () => {
+  const scene = new Scene()
+  const high = createHighlandScene(scene)
+  const rotors = scene.children.filter((o) => o.name === 'windmill-rotor')
+  assert.equal(rotors.length, 3)
+  high.update(0.1, 5, new Vector3(0, 32, 0))
+  scene.updateMatrixWorld(true)
+  const towers = [
+    [-11.5, 4, 1],
+    [17.5, -14, 0.82],
+    [-34, -14, 0.92],
+  ]
+  for (const [cx, cz, scale] of towers) {
+    const rotor = rotors.find((o) => Math.hypot(o.position.x - cx, o.position.z - cz) < 5)
+    assert.ok(rotor)
+    const axis = rotor.getWorldDirection(new Vector3())
+    assert.ok(Math.abs(axis.y) < 1e-6)
+    const offset = (rotor.position.x - cx) * axis.x + (rotor.position.z - cz) * axis.z
+    // Rotation preserves axial depth and radial distance, including at the sail corners.
+    const pos = rotor.children[0].geometry.attributes.position
+    let radius = 0,
+      back = Infinity,
+      front = -Infinity
+    for (let i = 0; i < pos.count; i++) {
+      const r = Math.hypot(pos.getX(i), pos.getY(i))
+      if (r < 0.5 * scale) continue // Hub and bearing
+      radius = Math.max(radius, r)
+      back = Math.min(back, pos.getZ(i))
+      front = Math.max(front, pos.getZ(i))
+    }
+    assert.ok(radius > 5 * scale)
+    assert.ok(offset + back > 3 * scale + 0.2, 'Rotor intersects the gallery')
+    assert.equal(
+      high.terrain.canWalk(cx + axis.x * 3.41 * scale, cz + axis.z * 3.41 * scale),
+      false,
+      'solid doorstep',
+    )
+    assert.equal(high.terrain.canWalk(cx + 3 * scale, cz), false)
+    for (let i = 0; i < 360; i++) {
+      const angle = (i * Math.PI) / 180
+      const side = radius * Math.cos(angle)
+      const y = rotor.position.y + radius * Math.sin(angle)
+      for (const depth of [back, front]) {
+        const x = rotor.position.x + side * axis.z + depth * axis.x
+        const z = rotor.position.z - side * axis.x + depth * axis.z
+        assert.ok(y - high.terrain.ground(x, z) > 2.2, `Low sail at ${cx}, ${cz}, angle ${i}`)
+      }
+    }
+  }
+  high.dispose()
 })
 
 test('云海风车：沿山脊走到云海悬崖观景台并完成铜钟、望远镜、气象屋互动', () => {
@@ -207,8 +512,20 @@ test('云海风车：沿山脊走到云海悬崖观景台并完成铜钟、望�
   assert.equal(bellRes.sound?.kind, 'bell')
 
   // Telescope on cliff overlook.
-  const scopeRes = interactAt(high, 1.2, -27.4, [highlandScopePos[0], highlandScopePos[1] + 1.44, highlandScopePos[2]])
+  const scopeRes = interactAt(high, 1.2, -27.4, [
+    highlandScopePos[0],
+    highlandScopePos[1] + 1.44,
+    highlandScopePos[2],
+  ])
   assert.equal(scopeRes.kind, 'telescope')
+  assert.ok(scopeRes.pitch > 0.15 && scopeRes.yaw > 0.3)
+  high.update(0.1, 118, scopeRes.eye)
+  const later = interactAt(high, 1.2, -27.4, [
+    highlandScopePos[0],
+    highlandScopePos[1] + 1.44,
+    highlandScopePos[2],
+  ])
+  assert.ok(Math.abs(scopeRes.yaw - later.yaw) > 0.05, 'reopening follows the moving balloon')
 
   // Weather observatory door, 4 rotating logs, beacon light toggle.
   assert.equal(high.terrain.canWalk(4.2, -3.5), false)
@@ -218,8 +535,7 @@ test('云海风车：沿山脊走到云海悬崖观景台并完成铜钟、望�
     assert.ok(high.terrain.canWalk(x, -3.5), `Observatory doorway blocked at x=${x}`)
   }
 
-  const readLog = () =>
-    interactAt(high, 6.4, -3.5, [logbookPos[0], logbookPos[1] + 0.86, logbookPos[2]]).text
+  const readLog = () => interactAt(high, 6.4, -3.5, [logbookPos[0], logbookPos[1] + 0.86, logbookPos[2]]).text
   const logs = Array.from({ length: 4 }, readLog)
   assert.equal(new Set(logs).size, 4)
   assert.equal(readLog(), logs[0])
@@ -244,14 +560,496 @@ test('云海风车：沿山脊走到云海悬崖观景台并完成铜钟、望�
   assert.equal(scene.children.length, 0)
 })
 
-test('多场景注册与循环加载卸载不残留对象', () => {
+test('雪夜小站：雪人可以重新堆起，星灯和观景凳可分别使用', () => {
+  const scene = new Scene()
+  const station = createStationScene(scene)
+  const eye = new Vector3(stationPathX(18), 4, 19)
+  const build = () => interactAt(station, eye.x, eye.z, [snowmanPos[0], snowmanPos[1] + 0.84, 18])
+  const changes = new Set()
+  for (let i = 1; i <= 4; i++) {
+    const action = build()
+    assert.equal(action.sound.kind, 'snow')
+    changes.add(action.text)
+    station.update(0.5, i / 2, eye)
+  }
+  assert.equal(changes.size, 4)
+  assert.equal(build().text, [...changes][0])
+  const veil = scene.getObjectByName('station-aurora')
+  const strength = veil.material.uniforms.strength
+  const before = strength.value
+  assert.ok(veil.visible && before > 0)
+  const light = () => interactAt(station, 0, -18.8, starPos)
+  const lit = light()
+  assert.equal(lit.sound.kind, 'chime')
+  station.update(6, 8, eye)
+  assert.ok(strength.value > before)
+  const sit = interactAt(station, 0, -18.8, [starSeat[0], starSeat[1] + 0.55, starSeat[2]])
+  assert.equal(sit.kind, 'sit')
+  assert.ok(sit.pitch > 0)
+  assert.notEqual(light().text, lit.text)
+  station.cycleWeather()
+  station.cycleWeather()
+  station.update(5, 13, eye)
+  assert.equal(veil.visible, false)
+  station.dispose()
+})
+
+test('秋林庭院：鱼食落水后四尾锦鲤聚拢，能再次投喂和轮读风笺', () => {
+  const scene = new Scene()
+  const court = createCourtyardScene(scene)
+  const eye = new Vector3(0.5, courtFloor(0.5, -0.58) + 1.62, -0.58)
+  const feed = () => interactAt(court, eye.x, eye.z, feedTrayPos)
+  assert.equal(feed().sound.kind, 'rustle')
+  assert.equal(court.update(0.4, 0.4, eye).event, undefined)
+  assert.equal(court.update(0.5, 0.9, eye).event.kind, 'water')
+  for (let i = 10; i <= 50; i++) court.update(0.1, i / 10, eye)
+  const gathered = scene
+    .getObjectsByProperty('name', 'koi')
+    .filter(({ position }) => Math.hypot(position.x - 3.6, position.z + 1.45) < 0.85)
+  assert.equal(gathered.length, 4)
+  assert.equal(interactAt(court, eye.x, eye.z, [3.6, 3.55, -1.45]).sound.kind, 'rustle')
+  const read = () => interactAt(court, -10.6, -32.4, windNotesPos).text
+  const notes = Array.from({ length: 4 }, read)
+  assert.equal(new Set(notes).size, 4)
+  assert.equal(read(), notes[0])
+  court.dispose()
+})
+
+test('云海风车：放飞和收回纸鸢，躺下看云时可让天色流转或定格', () => {
+  const scene = new Scene()
+  const high = createHighlandScene(scene)
+  const atBlanket = (aim) => interactAt(high, 0, -17.5, aim)
+  const kite = scene.getObjectByName('paper-kite')
+  const start = kite.position.clone()
+  const drum = scene.getObjectByName('kite-drum')
+  const reelAngle = drum.rotation.x
+  const thread = scene.getObjectByName('kite-thread').geometry.attributes.position
+  const ribbons = scene.getObjectsByProperty('name', 'kite-streamer')
+  assert.equal(ribbons.length, 2)
+  const checkRig = () => {
+    const hitch = kite.localToWorld(new Vector3(0, -0.025, 0.292))
+    assert.ok(new Vector3().fromBufferAttribute(thread, thread.count - 1).distanceTo(hitch) < 0.0001)
+    const tip = kite.localToWorld(new Vector3(0, -0.88, 0.02))
+    for (const [index, ribbon] of ribbons.entries()) {
+      const path = ribbon.geometry.attributes.position
+      const last = new Vector3().fromBufferAttribute(path, 2)
+      assert.ok(last.distanceTo(tip) < 0.0001)
+      let length = 0
+      for (let i = 7; i < path.count; i += 5) {
+        const pt = new Vector3().fromBufferAttribute(path, i)
+        length += pt.distanceTo(last)
+        last.copy(pt)
+      }
+      assert.ok(Math.abs(length - [3.6, 2.87][index]) < 0.001)
+    }
+  }
+  checkRig()
+  assert.equal(atBlanket(kiteTarget).sound.kind, 'rustle')
+  const pose = atBlanket(picnicTarget)
+  assert.equal(pose.kind, 'sit')
+  assert.ok(pose.pitch > 0 && pose.eye.y < highFloor(pose.eye.x, pose.eye.z) + 0.6)
+  high.update(1, 1, pose.eye)
+  checkRig()
+  high.update(5, 6, pose.eye)
+  assert.notEqual(drum.rotation.x, reelAngle)
+  checkRig()
+  assert.ok(kite.position.y > start.y + 9)
+  atBlanket(kiteTarget)
+  high.update(5, 11, pose.eye)
+  assert.ok(kite.position.distanceTo(start) < 0.01)
+  assert.equal(drum.rotation.x, reelAngle)
+  checkRig()
+  high.setTimeFlow(true)
+  const mid = high.update(daySeconds / 6, 11 + daySeconds / 6, pose.eye).night
+  assert.ok(mid > 0 && mid < 0.45)
+  high.setTimeFlow(false)
+  assert.equal(high.update(10, 21 + daySeconds / 6, pose.eye).night, mid)
+  high.setTimeFlow(true)
+  assert.ok(high.update(daySeconds / 2, 21 + (2 * daySeconds) / 3, pose.eye).night > 0.9)
+  assert.ok(high.update(daySeconds / 3, 21 + daySeconds, pose.eye).night < 0.01)
+  high.dispose()
+})
+
+test('四处场景的停靠点均能落脚并对准互动设施，循环卸载不残留对象', () => {
   assert.equal(scenes.length, 4)
   const scene = new Scene()
   for (const desc of scenes) {
     const inst = desc.create(scene)
     assert.ok(scene.children.length > 0)
+    for (const [x, z] of [
+      [1, 118.2],
+      [119, 28],
+      [-120, 4],
+      [0, -118],
+    ]) {
+      assert.equal(inst.terrain.canWalk(x, z), false, `${desc.id} at ${x},${z}`)
+    }
     inst.update(0.05, 0.5, new Vector3(inst.terrain.spawn.x, inst.terrain.spawn.y + 1.62, inst.terrain.spawn.z))
+    const camera = new PerspectiveCamera()
+    const walker = new Walker(camera, inst.terrain, () => {})
+    for (const stop of desc.stops) {
+      assert.ok(walker.visit(stop), stop.name)
+      assert.ok(inst.target(camera.position, camera.getWorldDirection(new Vector3())), stop.name)
+    }
+    walker.reset()
+    assert.equal(camera.position.z, inst.terrain.spawn.z)
     inst.dispose()
     assert.equal(scene.children.length, 0)
+  }
+})
+
+test('雪夜小站：轮组按行程滚动，停稳时速度归零，离站再加速', async () => {
+  const { createNightTrain } = await server.ssrLoadModule('/src/scenes/station/train.ts')
+  const scene = new Scene()
+  const train = createNightTrain(scene)
+  const wheels = scene.getObjectByName('train-wheels')
+  const shadow = scene.getObjectByName('train-shadows')
+  assert.equal(shadow.parent, scene.getObjectByName('snow-train'))
+  assert.ok(Math.abs(shadow.geometry.attributes.position.getY(0) + shadow.parent.position.y - 2) < 0.003)
+  const eye = new Vector3(0, 4, 0)
+  const sample = (time) => {
+    const state = train.update(time, 0.9, eye)
+    const matrix = wheels.instanceMatrix.array
+    // Orientation of the upward spoke about the common axle.
+    const angle = (state.centerZ + 3) / 0.318
+    for (let i = 0; i < wheels.count; i++) {
+      const j = i * 16
+      assert.ok(Math.abs(matrix[j + 5] - Math.cos(angle)) < 1e-5)
+      assert.ok(Math.abs(matrix[j + 6] - Math.sin(angle)) < 1e-5)
+      assert.ok(Math.abs(Math.abs(matrix[j + 12]) - 0.72) < 1e-5)
+      assert.ok(Math.abs(matrix[j + 13] - 0.318) < 1e-5)
+    }
+    return state
+  }
+  assert.equal(wheels.count, 24)
+  const inbound = sample(0)
+  const braking = sample(2)
+  assert.ok(inbound.speed > braking.speed && braking.speed > 0)
+  for (const t of [5, 11]) {
+    const stopped = sample(t)
+    assert.equal(stopped.speed, 0)
+    assert.equal(stopped.centerZ, -3)
+    assert.ok(train.blocksPoint(4.6, 10.8))
+  }
+  const start = sample(13)
+  assert.ok(start.speed > 0 && sample(15).speed > start.speed)
+})
+
+test('道口净空时可横穿，停车前平稳让开列车，远离铁路后听不到近场车声', () => {
+  const station = createStationScene(new Scene())
+  const camera = new PerspectiveCamera()
+  const walker = new Walker(camera, station.terrain, () => {})
+  const crossing = { x: 4.6, z: 10.8, lookAt: [4.6, 4, -10] }
+  station.update(0.1, 30, camera.position)
+  assert.ok(walker.visit(crossing))
+  let lastX = camera.position.x
+  for (let i = 0; i <= 375; i++) {
+    const time = 30 + i / 10
+    walker.update(0.1, time)
+    station.update(0.1, time, camera.position)
+    const { x, z } = camera.position
+    assert.ok(station.terrain.canWalk(x, z), `caught inside train at ${time}`)
+    assert.ok(Math.abs(x - lastX) < 0.25, 'no camera jump')
+    if (time === 45) assert.ok(Math.abs(x - 4.6) >= 1.72)
+    lastX = x
+  }
+  assert.ok(walker.visit(crossing))
+  const at = (x) => station.update(0.02, 36, new Vector3(x, 4, 0)).audio.trainProximity
+  assert.ok(at(0) > at(40) && at(40) > at(64))
+  station.dispose()
+})
+
+test('庭院岸线、亭柱遮挡、桥头两侧石灯笼', () => {
+  const court = createCourtyardScene(new Scene())
+  assert.equal(court.terrain.canWalk(-5.49, 3.3), false)
+  const eye = new Vector3(5.55, courtFloor(5.55, -8.8) + 1.62, -8.8)
+  assert.equal(court.target(eye, new Vector3(...windChimePos).sub(eye).normalize()), null)
+  for (const [x, z] of [
+    [-2.55, 5.15],
+    [2.45, 5.25],
+  ]) {
+    const before = court.lanternsLit()
+    interactAt(court, Math.sign(x) * 0.6, 5.3, [x, court.terrain.ground(x, z) + 1.52, z])
+    assert.equal(court.lanternsLit(), !before)
+  }
+  court.dispose()
+})
+
+test('灯塔前每级石阶都能落脚，踏面和脚下高度一致', async () => {
+  const scene = new Scene()
+  const inst = scenes.find((s) => s.id === 'island').create(scene)
+  scene.updateMatrixWorld(true)
+  const { floor, surface } = inst.terrain
+  const ray = new Raycaster(new Vector3(), new Vector3(0, -1, 0), 0, 0.2)
+  let prev = floor(10, -34.4)
+  for (let i = 0; i < 5; i++) {
+    const z = -34.65 - i * 0.3
+    const y = floor(10, z)
+    assert.ok(y > prev && y - prev < 0.2)
+    assert.ok(Math.abs(y - (24.523 + 0.16 * (i + 1))) < 0.001)
+    assert.equal(surface(10, z), 'stone')
+    assert.ok(inst.terrain.canWalk(10, z))
+    ray.ray.origin.set(10, y + 0.1, z)
+    const [tread] = ray.intersectObjects(scene.children, true)
+    assert.ok(tread && Math.abs(tread.point.y - y) < 0.002, 'rendered step must match foot height')
+    prev = y
+  }
+  inst.dispose()
+})
+
+test('列车经过两侧信号柱、道口和站台时，行人都能留在可站立的位置', () => {
+  const station = createStationScene(new Scene())
+  const terrain = station.terrain
+  for (const z of [-78, -19.8, -16.2, 0, 2.5, 8.4, 11.4, 13, 23, 56, 78]) {
+    for (const x of [4.1, 5.1]) {
+      const p = new Vector3(x, 2, z)
+      for (let i = 0; i <= 380; i++) {
+        terrain.prepareStep(p, 29.5 + i / 10)
+        assert.ok(terrain.canWalk(p.x, p.z), `blocked at ${x},${z} step ${i}`)
+      }
+    }
+  }
+  assert.equal(terrain.canWalk(2.48, -19.8), false)
+  station.dispose()
+})
+
+test('四境共用同一昼夜，定格时保留星空与挂钟的时刻，风和水仍有独立时间', () => {
+  for (const desc of scenes) {
+    const scene = new Scene()
+    const game = desc.create(scene)
+    const sky = scene.getObjectByName('sky-dome').material.uniforms
+    const clock = scene.getObjectByName('station-hands')
+    const winter = desc.id === 'station'
+    const eye = new Vector3(1, 5, 4)
+    let t = 0
+    const tick = (dt) => game.update(dt, (t += dt), eye)
+    game.setTimeFlow(true)
+    tick(0)
+    assert.equal(!!clock, winter)
+    const start = sky.sun.value.clone()
+    const firstMoon = sky.moon.value.clone()
+    const firstTurn = sky.turns.value
+    const hands = clock?.instanceMatrix.array.slice()
+    const initial = clock ? hands[5] : null
+    assert.equal(start.y < 0, winter)
+    assert.equal(firstMoon.y > 0, winter)
+    assert.equal(sky.fullMoon.value, winter)
+    assert.equal(daySeconds, 7200)
+    let sawDawn = false,
+      sawDusk = false
+    for (let i = 1; i <= 60; i++) {
+      const { night } = tick(daySeconds / 60)
+      const source = sky.sun.value,
+        moon = sky.moon.value
+      assert.ok(Math.abs(source.length() - 1) < 1e-6 && Math.abs(moon.length() - 1) < 1e-6)
+      assert.ok(night >= 0 && night <= 1.000001)
+      if (winter && i === 3) {
+        assert.ok(night > 0.9)
+        assert.ok(firstMoon.angleTo(moon) < Math.PI / 8)
+      }
+      if (source.y > 0 && source.y < 0.28) {
+        if (source.x > 0) sawDawn = true
+        else sawDusk = true
+      }
+      if (i === 5) {
+        const arc = source.clone(),
+          disc = moon.clone(),
+          theta = sky.turns.value
+        const fixed = clock?.instanceMatrix.array.slice()
+        if (clock) assert.notDeepEqual(fixed, hands)
+        game.setTimeFlow(false)
+        tick(10)
+        assert.equal(sky.turns.value, theta)
+        assert.ok(arc.equals(source) && disc.equals(moon))
+        assert.equal(sky.time.value, t)
+        if (clock) assert.deepEqual(clock.instanceMatrix.array, fixed)
+        game.setTimeFlow(true)
+      }
+    }
+    assert.ok(sawDawn && sawDusk, desc.id)
+    assert.ok(sky.sun.value.distanceTo(start) < 1e-6)
+    assert.ok(sky.moon.value.distanceTo(firstMoon) < 1e-6)
+    assert.ok(Math.abs(sky.turns.value - firstTurn - 1) < 1e-6)
+    if (clock) assert.equal(clock.instanceMatrix.array[5], initial)
+    game.cycleWeather()
+    const { night } = tick(5)
+    assert.ok(night > 0.4 && night < 0.55)
+    game.dispose()
+    assert.equal(atmosphere.has(scene), false)
+  }
+})
+
+test('新材质的顶点坐标、法线和纹理数据完整，场景切换释放灯罩和图形', () => {
+  for (const desc of scenes) {
+    const scene = new Scene()
+    const inst = desc.create(scene)
+    inst.update(0.016, 12.4, new Vector3(0, 4, 0))
+    if (desc.id === 'island') {
+      const sea = scene.getObjectByName('coastal-waves')
+      assert.ok(sea.geometry.attributes.position.count > 10000)
+      // The boat passes through open water between the two feet of the arch.
+      const { data, width, height } = sea.material.uniforms.waves.value.image
+      const row = Math.floor(height * (0.5 + 11 / 384)) * width
+      const index = (x) => row + Math.floor(width * (0.5 + x / 384))
+      assert.ok(data[index(-60)] > 0)
+      assert.ok(data.subarray(index(-68), index(-60)).includes(0))
+      assert.ok(data.subarray(index(-60), index(-52)).includes(0))
+    }
+    const terrain = scene.getObjectByName(desc.id + '-terrain').geometry.attributes
+    assert.equal(terrain.soil.count, terrain.position.count)
+    assert.ok(terrain.soil.array.every((f) => f >= 0 && f <= 1))
+    const verge = scene.getObjectByName('verge-plants')
+    assert.ok(verge.count > 0 && verge.instanceMatrix.array.every(Number.isFinite))
+    assert.equal(!!scene.getObjectByName('meadow-air'), desc.id !== 'station')
+    const geometries = new Set()
+    scene.traverse((obj) => {
+      const g = obj.geometry
+      if (!g || geometries.has(g)) return
+      geometries.add(g)
+      const { position, normal, pieceKind, pieceSpace } = g.attributes
+      if (!pieceKind) return
+      assert.equal(pieceKind.count, position.count)
+      for (const attr of [position, normal, pieceSpace]) {
+        assert.equal(attr.count, position.count)
+        assert.ok(attr.array.every(Number.isFinite), 'invalid vertices in ' + desc.name)
+      }
+    })
+    const contacts = scene.getObjectByName('contact-shadows')
+    assert.ok(contacts, desc.id)
+    assert.equal(contacts.geometry.attributes.color.itemSize, 4)
+    assert.ok(scene.getObjectByName('grove-shadows').geometry.index.count > 0)
+    assert.ok(scene.children.some((mesh) => mesh.isInstancedMesh && mesh.name.startsWith('near-')))
+    const shape = contacts.geometry.attributes.shadowStyle
+    assert.ok(Array.from({ length: shape.count }, (_, i) => shape.getX(i)).some((s) => s > 0 && s < 0.2))
+    assert.ok(contacts.geometry.attributes.position.array.every(Number.isFinite))
+    if (desc.id === 'courtyard') assert.ok(scene.getObjectByName('chime-paper'))
+    let released = false
+    const glass = scene.getObjectByName('chime-glass')
+    if (desc.id === 'courtyard')
+      glass.material.addEventListener('dispose', () => {
+        released = true
+      })
+    inst.dispose()
+    if (desc.id === 'courtyard') assert.ok(released)
+  }
+})
+
+test('两支望远镜都能跟随实际飞行的对象，换景后能自由转头和起身', () => {
+  for (const id of ['island', 'highland']) {
+    const scene = new Scene()
+    const world = scenes.find((s) => s.id === id).create(scene)
+    const camera = new PerspectiveCamera(4, 1.6, 0.045, 630)
+    const walker = new Walker(camera, world.terrain, () => {})
+    const origin = camera.position.clone()
+    const action =
+      id === 'island'
+        ? interactAt(world, 3.1, -32.66, [4, 25.94, -34])
+        : interactAt(world, 1.2, -27.4, [1.8, 33.64, -29.1])
+    assert.equal(action.kind, 'telescope')
+    walker.pose(action.kind, action.eye, action.yaw, action.pitch)
+    const views = world.scopeViews
+    assert.ok(views.length >= 4)
+    const points = views.map((v) => v.point.clone())
+    const birds = scene.getObjectByName(id === 'island' ? 'sea-gulls' : 'ridge-kites')
+    const stroke = birds.geometry.getAttribute('stroke')
+    assert.equal(stroke.count, birds.count)
+    const firstStroke = stroke.array.slice()
+    const arm = scene.getObjectByName('balloon-wave')
+    if (id === 'highland') assert.equal(scene.getObjectsByProperty('name', 'balloon-face').length, 4)
+    const oldAngle = arm?.rotation.z
+    for (const time of [0, 4.1, 38.5, 104]) {
+      walker.update(0.017, time)
+      world.update(0.017, time, camera.position)
+      for (const view of views) {
+        assert.ok(view.span > 0)
+        walker.track(view.point)
+        const dir = view.point.clone().sub(camera.position).normalize()
+        assert.ok(camera.getWorldDirection(new Vector3()).dot(dir) > 0.999999)
+        assert.ok(camera.position.distanceTo(action.eye) < 0.001)
+      }
+    }
+    assert.ok(views.filter((view, j) => view.point.distanceTo(points[j]) > 0.01).length >= 2)
+    assert.notDeepEqual(stroke.array, firstStroke)
+    if (arm) assert.notEqual(arm.rotation.z, oldAngle)
+    const prev = walker.yaw
+    walker.look(85, 3)
+    walker.update(0.025, 105)
+    assert.notEqual(walker.yaw, prev)
+    walker.stand()
+    assert.ok(camera.position.distanceTo(origin) < 0.02)
+    world.dispose()
+    assert.equal(scene.children.length, 0)
+  }
+})
+
+test('热气球：四位旅人的发际线连续，转头时袖口始终跟着握镜的手', async () => {
+  const { balloonFlight } = await server.ssrLoadModule('/src/scenes/highland/balloons.ts')
+  const scene = new Scene()
+  const flight = balloonFlight(scene)
+  scene.updateMatrixWorld(true)
+  const heads = scene.getObjectsByProperty('name', 'balloon-face')
+  assert.equal(heads.length, 4)
+  for (const face of heads) {
+    const hair = face.getObjectByName('balloon-hair')
+    assert.equal(hair.parent, face)
+    const { index, attributes } = hair.geometry
+    // Traverse the shared edges. A detached fringe can still be one Mesh.
+    const links = Array.from({ length: attributes.position.count }, () => [])
+    const indices = index.array
+    for (let i = 0; i < indices.length; i += 3) {
+      const a = indices[i],
+        b = indices[i + 1],
+        c = indices[i + 2]
+      links[a].push(b)
+      links[b].push(c)
+      links[c].push(a)
+    }
+    const connected = new Set([0])
+    for (const k of connected) for (const adjacent of links[k]) connected.add(adjacent)
+    assert.equal(connected.size, links.length)
+    // A horizontal ring just under either hat should hit hair before skin.
+    const ray = new Raycaster()
+    for (let i = 0; i < 90; i++) {
+      const a = (2 * Math.PI * i) / 90
+      const p = new Vector3(Math.sin(a), 0, Math.cos(a))
+      const origin = face.localToWorld(new Vector3(0.32 * p.x, 0.084, 0.32 * p.z))
+      const target = face.localToWorld(new Vector3(0, 0.084, 0))
+      ray.set(origin, target.sub(origin).normalize())
+      const first = ray.intersectObject(hair)[0]
+      const skin = ray.intersectObject(face.getObjectByName('balloon-skin'))[0]
+      assert.ok(first && skin && first.distance < skin.distance, 'no sky or bare scalp visible under the brim')
+    }
+  }
+  for (const { closeup, point } of [flight.near, flight.far]) {
+    assert.ok(closeup.point.y > point.y)
+    assert.ok(closeup.point.distanceTo(point) < closeup.span * 0.5)
+  }
+  const sleeves = scene.getObjectsByProperty('name', 'balloon-sleeve')
+  assert.equal(sleeves.length, 4)
+  for (let time = 0; time < 15; time += 0.25) {
+    flight.update(time, 0)
+    for (const sleeve of sleeves) {
+      const head = sleeve.parent.getObjectByName('balloon-face')
+      const cuff = head.worldToLocal(sleeve.localToWorld(new Vector3(0, 1, 0)))
+      assert.ok(cuff.distanceTo(new Vector3(0.152 * Math.sign(sleeve.position.x), -0.067, 0.184)) < 0.001)
+    }
+  }
+})
+
+test('海鸥和山鹰：五分钟内盘旋时留足翼展，望远镜跟随领飞者', async () => {
+  const { flights } = await server.ssrLoadModule('/src/core/birds.ts')
+  for (const sea of [false, true]) {
+    const scene = new Scene()
+    const flock = flights(scene, sea)
+    const birds = scene.getObjectByName(sea ? 'sea-gulls' : 'ridge-kites')
+    const points = Array.from({ length: birds.count }, () => new Vector3())
+    for (let t = 0; t < 300; t += 0.25) {
+      flock.update(t)
+      for (let i = 0; i < points.length; i++) {
+        points[i].fromArray(birds.instanceMatrix.array, i * 16 + 12)
+        for (let j = 0; j < i; j++) assert.ok(points[i].distanceTo(points[j]) > 2.6)
+      }
+      assert.ok(flock.lead.distanceTo(points[0]) < 0.0001)
+    }
   }
 })

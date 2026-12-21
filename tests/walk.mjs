@@ -13,6 +13,7 @@ const server = await createServer({
 after(() => server.close())
 const { createIslandScene, pathX, floor } = await server.ssrLoadModule('/src/scenes/island/index.ts')
 const { Walker } = await server.ssrLoadModule('/src/player/index.ts')
+const { ViewMotion } = await server.ssrLoadModule('/src/player/viewMotion.ts')
 const { timestamp } = await server.ssrLoadModule('/src/camera/roll.ts')
 
 const scene = new Scene()
@@ -70,6 +71,10 @@ test('海岬灯塔：营火、收音机、长椅均可互动', () => {
   for (const lit of [false, true]) {
     use(-15.1, 7.8, items.fire.toArray())
     assert.equal(items.lit, lit)
+    items.update(0.05, 3, 1)
+    for (const effect of ['campfire-flames', 'campfire-coals'])
+      assert.equal(scene.getObjectByName(effect).visible, lit)
+    assert.equal(scene.getObjectByName('campfire-wood').visible, true)
   }
   for (const channel of [1, 2, 3, 0]) {
     use(-11.2, 7.9, items.radio.toArray())
@@ -90,6 +95,118 @@ test('海岬灯塔：开门进屋，四张纸条依次轮换，关门后恢复�
   use(-8, 1, [-8.72, 12.67, 2.68])
   items.update(1, 2, 0)
   assert.ok(blocked(-8, 3.4))
+})
+
+test('海岬灯塔：乘船穿过海蚀拱，转头后保持视角，随时能回栈道', () => {
+  const camera = new PerspectiveCamera()
+  const walker = new Walker(camera, island.terrain, () => {})
+  walker.keys.add('KeyW')
+  for (let i = 1; i <= 60; i++) walker.update(1 / 60, i / 60)
+  const pier = camera.position.clone()
+  const boat = scene.getObjectByName('coastal-launch')
+  const board = () => {
+    const focus = island.target(camera.position, new Vector3(-41.02, 3.98, 48.72).sub(camera.position).normalize())
+    const a = focus.use()
+    assert.equal(a.kind, 'sit')
+    walker.pose(a.kind, a.eye, a.yaw, a.pitch, a.rest)
+    assert.equal(walker.exitLabel, '回到栈道')
+  }
+  board()
+  const mooring = boat.position.clone()
+  walker.look(100, -90)
+  const relativeYaw = walker.yaw - boat.rotation.y
+  const startPitch = walker.pitch
+  let archDistance = Infinity
+  for (let i = 1; i <= 168 * 4; i++) {
+    const yaw = walker.yaw
+    walker.update(0.25, 1 + i * 0.25)
+    assert.ok(Math.abs(walker.yaw - yaw) < 0.15)
+    assert.ok(Math.abs(Math.sin(walker.yaw - boat.rotation.y - relativeYaw)) < 1e-6)
+    assert.equal(walker.pitch, startPitch)
+    assert.ok(camera.position.y > 1.4 && camera.position.y < 1.8)
+    const { x, z } = boat.position
+    archDistance = Math.min(archDistance, Math.hypot(x + 60, z - 11))
+    for (const dx of [-1.2, 1.2]) {
+      for (const dz of [-2.85, 2.85]) assert.ok(island.terrain.ground(x + dx, z + dz) < 0)
+    }
+  }
+  assert.ok(archDistance < 0.5 && boat.position.distanceTo(mooring) < 0.1)
+  walker.update(8, 177)
+  assert.ok(boat.position.distanceTo(mooring) > 10)
+  walker.stand()
+  assert.ok(boat.position.distanceTo(mooring) < 0.1 && camera.position.distanceTo(pier) < 0.03)
+  board()
+  walker.update(5, 182)
+  walker.reset()
+  assert.ok(boat.position.distanceTo(mooring) < 0.1)
+  assert.equal(walker.mode, 'walk')
+})
+
+test('登船沿梯口下降，落座前船不离岸，返航不会拉着视角穿过海面', () => {
+  const camera = new PerspectiveCamera()
+  let dissolves = 0
+  const motion = new ViewMotion(camera, () => dissolves++)
+  const walker = new Walker(camera, island.terrain, () => {}, motion)
+  const board = () => {
+    walker.visit({ x: -39, z: 51, lookAt: [-41.02, 3.98, 48.72] })
+    const a = island.target(camera.position, camera.getWorldDirection(new Vector3())).use()
+    walker.pose(a.kind, a.eye, a.yaw, a.pitch, a.rest)
+  }
+  board()
+  const boat = scene.getObjectByName('coastal-launch')
+  const origin = boat.position.clone()
+  const pier = camera.position.clone()
+  assert.ok(motion.active)
+  for (let i = 1; i <= 108; i++) {
+    const last = camera.position.clone()
+    walker.update(1 / 60, i / 60)
+    assert.ok(camera.position.distanceTo(last) < 0.13)
+    if (camera.position.y < 4) assert.ok(camera.position.x < -41.8)
+    assert.equal(boat.position.x, origin.x)
+    assert.equal(boat.position.z, origin.z)
+  }
+  walker.update(0.1, 1.9)
+  assert.ok(!motion.active && camera.position.y < 1.7)
+  assert.equal(dissolves, 0)
+  walker.update(32, 33.9)
+  walker.stand()
+  assert.equal(dissolves, 1)
+  assert.ok(camera.position.distanceTo(pier) < 1e-6)
+  board()
+  walker.update(0.6, 0.6)
+  walker.reset()
+  assert.ok(!motion.active && walker.mode === 'walk')
+  assert.ok(camera.position.distanceTo(new Vector3(-39, 4.82, 53)) < 0.001)
+})
+
+test('落座与起身不会跳帧，跨越正负半圈时取短转角，移动鼠标可以随时环顾', () => {
+  const camera = new PerspectiveCamera()
+  const motion = new ViewMotion(camera, () => assert.fail('短距离不应触发转场'))
+  const walker = new Walker(camera, island.terrain, () => {}, motion)
+  walker.yaw = Math.PI - 0.1
+  walker.update(0, 0)
+  const start = camera.position.clone()
+  const seat = start.clone().add(new Vector3(0.4, -0.52, -0.8))
+  walker.pose('sit', seat, -Math.PI + 0.1, -0.08)
+  assert.ok(camera.position.distanceTo(start) < 1e-6)
+  walker.update(0.5, 0.5)
+  assert.ok(camera.position.y < start.y && camera.position.y > seat.y)
+  assert.ok(camera.getWorldDirection(new Vector3()).z > 0.97)
+  walker.look(100, 0)
+  walker.update(0.8, 1.3)
+  assert.ok(camera.position.distanceTo(seat) < 0.013)
+  assert.ok(Math.abs(camera.rotation.y - (-Math.PI + 0.1 - 0.21)) < 1e-6)
+  const before = camera.position.clone()
+  walker.stand()
+  assert.ok(camera.position.distanceTo(before) < 1e-6)
+  walker.update(1, 2.3)
+  assert.ok(camera.position.distanceTo(start) < 1e-6)
+})
+
+test('海岬灯塔：塔门可达，登塔后在外廊看海', () => {
+  const a = use(10, -34.4, [10, 26.25, -36.1])
+  assert.equal(a.rest.exitLabel, '回到塔下')
+  assert.ok(a.eye.y > 37 && a.pitch < 0)
 })
 
 test('海岬灯塔：天色平滑过渡并循环，导出文件名使用本地日期时间', () => {

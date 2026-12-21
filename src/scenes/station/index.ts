@@ -1,17 +1,11 @@
+import { inValley } from '../../core/extent'
 import * as T from 'three'
 import { createAtmosphere } from '../../core/atmosphere'
 import { ColliderSet } from '../../core/craft'
 import { disposeScene } from '../../core/dispose'
 import { InteractionList } from '../../core/interact'
 import { silentAudioFrame, type Action, type SceneDescriptor, type SceneInstance } from '../../core/scene'
-import {
-  buildStationArchitecture,
-  doorHinge,
-  notebookPos,
-  radioPos,
-  stationSeats,
-  stovePos,
-} from './architecture'
+import { buildStationArchitecture, doorHinge, notebookPos, radioPos, stationSeats, stovePos } from './architecture'
 import {
   floor,
   ground,
@@ -25,8 +19,12 @@ import {
   surface,
 } from './terrain'
 import { createNightTrain, createSnowfall } from './train'
+import { buildSnowman, snowmanPos } from './snowman'
+import { buildStarlight, starPos } from './starlight'
 
 export { pathX, floor, stovePos, radioPos, notebookPos, doorHinge }
+export { snowmanPos } from './snowman'
+export { starPos, starSeat } from './starlight'
 
 const radioChannels = ['收音机已关闭', '山谷寒风与雪声', '深夜 Lo-Fi 和弦', '远方虫鸣记忆']
 const guestNotes = [
@@ -47,23 +45,25 @@ export function createStationScene(scene: T.Scene): SceneInstance & {
     times: ['深夜雪霁', '暮蓝微雪', '冬日雪晴'],
     defaultIndex: 0,
     nightWeights: [0.95, 0.45, 0],
-    zenith: [0x0c1730, 0x2c4270, 0x3b86c4],
-    horizon: [0x2a4060, 0x9b8bb0, 0xe8f3fb],
+    zenith: [0x101e3b, 0x2c4270, 0x3b86c4],
+    horizon: [0x778aa4, 0x9b8bb0, 0xe8f3fb],
     cloudLight: [0x3d5575, 0xc9b4c9, 0xffffff],
     cloudShade: [0x1c2b44, 0x5c688a, 0xb8cde0],
     daylight: [0x90b6ea, 0xd4b6dc, 0xfff4e0],
     ambient: [0x6e8ec2, 0x9eb2d8, 0xdcf0ff],
     ground: [0x354a6b, 0x5f7192, 0xd2e4f5],
-    fog: [0x1d2e47, 0x6f7c9c, 0xcde0f0],
-    sunIntensity: [1.05, 1.55, 2.25],
-    ambientIntensity: [0.98, 1.32, 1.85],
-    fogDensity: [0.014, 0.0115, 0.0078],
+    fog: [0x4a6286, 0x9d93ad, 0xcde0f0],
+    sunIntensity: [1.18, 1.58, 2.28],
+    ambientIntensity: [1.22, 1.35, 1.85],
+    fogDensity: [0.0152, 0.014, 0.011],
+    shadowSpan: 34,
     directions: [
-      new T.Vector3(-0.35, 0.56, -0.75),
+      new T.Vector3(-0.31, 0.81, -0.85),
       new T.Vector3(-0.78, 0.24, -0.58),
       new T.Vector3(-0.62, 0.78, 0.42),
     ],
     starBoost: 1.35,
+    fullMoon: true,
     noiseSeed: 91,
   })
 
@@ -84,6 +84,9 @@ export function createStationScene(scene: T.Scene): SceneInstance & {
 
   const inside = (eye: T.Vector3) => inWaitingRoom(eye.x, eye.z)
   const interactions = new InteractionList()
+  for (const z of arch.canopyPosts) interactions.pillar(1.55, z, 2.85, 5.75, 0.085)
+  const updateSnowman = buildSnowman(scene, colliders, interactions)
+  const updateStarlight = buildStarlight(scene, sky, colliders, interactions)
 
   interactions.add(
     {
@@ -141,8 +144,8 @@ export function createStationScene(scene: T.Scene): SceneInstance & {
       use: () => ({
         kind: 'sit',
         eye: new T.Vector3(position[0], position[1] + 1.24, position[2]),
-        yaw,
-        pitch: -0.04,
+        yaw: position[0] > 0 ? yaw : position[2] > 0 ? -1.0 : -2.19,
+        pitch: position[0] > 0 ? -0.215 : 0.04,
       }),
     })
   }
@@ -156,12 +159,13 @@ export function createStationScene(scene: T.Scene): SceneInstance & {
     radioChannel: () => channel,
     ambient: 'snow',
     terrain: {
-      spawn: { x: spawnX, y: spawnY, z: spawnZ, yaw: -0.32, pitch: 0.04 },
+      spawn: { x: spawnX, y: spawnY, z: spawnZ, yaw: -0.4, pitch: 0.028 },
       ground,
       floor,
       surface,
+      prepareStep: train.prepareStep,
       canWalk(x: number, z: number) {
-        // Zero arbitrary bounding boxes: only physical fences, walls, moving train hull, and real steep slopes!
+        if (!inValley(x, z)) return false
         if (colliders.hits(x, z) || arch.collides(x, z, arch.door.rotation.y)) return false
         if (train.blocksPoint(x, z)) return false
         if (onPlatform(x, z) || onNorthDeck(x, z) || inWaitingRoom(x, z) || onSteps(x, z) || onCrossing(x, z)) {
@@ -175,23 +179,28 @@ export function createStationScene(scene: T.Scene): SceneInstance & {
     introCamera(camera: T.PerspectiveCamera, clock: number, reduced: boolean) {
       const narrow = 1 - T.MathUtils.smoothstep(camera.aspect, 0.58, 1.4)
       camera.position.set(1.1 - 1.2 * narrow, 5.4 + 0.7 * narrow, 15.8 + 2.8 * narrow)
-      camera.fov = 60 + 16 * narrow
+      camera.fov = 68 + 12 * narrow
       const yaw = 0.04 + 0.04 * narrow + (reduced ? 0 : 0.009 * Math.sin(clock * 0.16))
-      const pitch = -0.05 + 0.03 * narrow
+      const pitch = 0.184 - 0.092 * narrow
       camera.rotation.set(pitch, yaw, 0, 'YXZ')
     },
     cycleWeather: () => sky.cycle(),
+    setTimeFlow: sky.setTimeFlow,
     target: (eye, dir) => interactions.target(eye, dir),
     update(dt, clock, eye) {
       const night = sky.update(dt, clock, eye)
+      updateSnowman(dt, night)
+      updateStarlight(dt, clock, eye, night)
       arch.door.rotation.y += (doorAngle - arch.door.rotation.y) * (1 - Math.exp(-8 * dt))
       doorTarget.x = doorHinge[0] + 0.7 * Math.sin(arch.door.rotation.y)
       doorTarget.z = doorHinge[2] + 0.7 * Math.cos(arch.door.rotation.y)
-      const trainState = train.update(clock, night)
-      arch.update(dt, clock, night, stoveLit, trainState.warning)
-      snow(clock, eye, night)
+      const trainState = train.update(clock, night, eye)
+      terrainRes.update(clock)
+      arch.update(dt, clock, night, stoveLit, trainState.warning, sky.hour)
+      snow(clock, eye, night, trainState.centerZ)
       return {
         night,
+        dynamicShadows: trainState.moving && trainState.proximity > 0,
         event: trainState.justArrived ? { kind: 'whistle' } : undefined,
         audio: {
           ...silentAudioFrame(night),
@@ -200,6 +209,7 @@ export function createStationScene(scene: T.Scene): SceneInstance & {
           radioDistance: eye.distanceTo(radioTarget),
           radioChannel: channel,
           trainProximity: trainState.proximity,
+          trainSpeed: trainState.speed,
           windStrength: 0.45 + 0.35 * night,
         },
       }
@@ -214,7 +224,12 @@ export const stationScene: SceneDescriptor = {
   id: 'station',
   name: '雪夜小站',
   english: 'Snowfall Station',
-  subtitle: '在山谷无人木月台听雪，等一趟暖光电车缓缓驶过',
+  subtitle: '雪道边堆个雪人，去北站台坐下看极光，点亮星灯',
+  stops: [
+    { name: '小雪堆', x: pathX(18), z: 19, lookAt: [snowmanPos[0], snowmanPos[1] + 0.84, snowmanPos[2]] },
+    { name: '长椅旁', x: 0.4, z: 2.6, lookAt: [-1.35, 3.57, 2.6] },
+    { name: '北站台', x: 0, z: -18.8, lookAt: starPos },
+  ],
   returnLabel: '回到雪道',
   themeColor: '#253956',
   background: 'linear-gradient(#13233d, #2c4364 55%, #1d2d44)',

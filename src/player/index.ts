@@ -1,5 +1,6 @@
 import * as T from 'three'
-import type { Surface, TerrainQuery } from '../core/scene'
+import type { RestSpot, ScenicStop, Surface, TerrainQuery } from '../core/scene'
+import type { ViewMotion } from './viewMotion'
 
 type Mode = 'walk' | 'sit' | 'telescope'
 const eyeHeight = 1.62
@@ -17,7 +18,9 @@ export class Walker {
   private inAir = false
   private stride = 0
   private sway = 0
+  private stepOffset = 0
   private fixedEye = new T.Vector3()
+  private rest?: RestSpot
   private savedYaw = 0
   private savedPitch = 0
 
@@ -25,6 +28,7 @@ export class Walker {
     private camera: T.PerspectiveCamera,
     private terrain: TerrainQuery,
     private step: (material: Surface, running: boolean) => void,
+    private motion?: ViewMotion,
   ) {
     this.reset()
   }
@@ -40,6 +44,15 @@ export class Walker {
     this.pitch = T.MathUtils.clamp(this.pitch - dy * sensitivity, -1.49, 1.49)
   }
 
+  track(point: T.Vector3) {
+    if (this.mode !== 'telescope') return
+    const dx = point.x - this.fixedEye.x,
+      dz = point.z - this.fixedEye.z
+    this.yaw = Math.atan2(-dx, -dz)
+    this.pitch = Math.atan2(point.y - this.fixedEye.y, Math.hypot(dx, dz))
+    this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ')
+  }
+
   jump() {
     if (this.mode !== 'walk' || this.inAir) return
     this.velocity.y = 3.45
@@ -47,9 +60,31 @@ export class Walker {
   }
 
   reset() {
+    this.arrive(this.terrain.spawn)
+  }
+
+  visit(stop: ScenicStop) {
+    const { x, z, lookAt } = stop
+    if (!this.terrain.canWalk(x, z)) return false
+    const y = this.terrain.floor(x, z)
+    const dx = x - lookAt[0],
+      dz = z - lookAt[2]
+    this.arrive({
+      x,
+      y,
+      z,
+      yaw: Math.atan2(dx, dz),
+      pitch: Math.atan2(lookAt[1] - y - eyeHeight, Math.hypot(dx, dz)),
+    })
+    return true
+  }
+
+  private arrive({ x, y, z, yaw = 0, pitch = 0 }: TerrainQuery['spawn']) {
+    this.motion?.cancel()
+    this.releaseSpot()
     this.mode = 'walk'
     this.clear()
-    const { x, y, z, yaw = 0, pitch = 0 } = this.terrain.spawn
+    this.stepOffset = 0
     this.feet.set(x, y, z)
     this.inAir = false
     this.yaw = yaw
@@ -66,11 +101,29 @@ export class Walker {
     this.sway = this.stride = 0
   }
 
-  pose(mode: Exclude<Mode, 'walk'>, eye: T.Vector3, yaw: number, pitch: number) {
+  get exitLabel() {
+    return this.rest?.exitLabel ?? (this.mode === 'telescope' ? '离开望远镜' : '起身')
+  }
+
+  private releaseSpot() {
+    this.rest?.leave?.()
+    this.rest = undefined
+  }
+
+  pose(mode: Exclude<Mode, 'walk'>, eye: T.Vector3, yaw: number, pitch: number, rest?: RestSpot) {
     if (this.mode === 'walk') {
       this.savedYaw = this.yaw
       this.savedPitch = this.pitch
     }
+    this.motion?.begin(
+      mode === 'telescope' ? 'dissolve' : rest?.boarding ? 'board' : 'sit',
+      eye,
+      yaw,
+      pitch,
+      rest?.boarding,
+    )
+    this.releaseSpot()
+    this.rest = rest
     this.clear()
     this.mode = mode
     this.fixedEye.copy(eye)
@@ -81,12 +134,25 @@ export class Walker {
 
   stand() {
     if (this.mode === 'walk') return
+    this.feet.y = this.terrain.floor(this.feet.x, this.feet.z)
+    const standing = this.feet.clone()
+    standing.y += eyeHeight
+    this.motion?.begin(
+      this.rest?.boarding || this.mode === 'telescope' ? 'dissolve' : 'stand',
+      standing,
+      this.savedYaw,
+      this.savedPitch,
+    )
+    this.releaseSpot()
     this.mode = 'walk'
     this.yaw = this.savedYaw
     this.pitch = this.savedPitch
-    this.feet.y = this.terrain.floor(this.feet.x, this.feet.z)
     this.inAir = false
     this.update(0, 0)
+  }
+
+  private clearStep(x: number, z: number) {
+    return this.terrain.canWalk(x, z) && this.terrain.floor(x, z) <= this.feet.y + 0.31
   }
 
   private advance(dt: number, vx: number, vz: number, running: boolean) {
@@ -98,12 +164,12 @@ export class Walker {
       z = p.z
     const nx = x + v.x * dt,
       nz = z + v.z * dt
-    if (this.terrain.canWalk(nx, nz)) {
+    if (this.clearStep(nx, nz)) {
       p.x = nx
       p.z = nz
-    } else if (this.terrain.canWalk(nx, z)) {
+    } else if (this.clearStep(nx, z)) {
       p.x = nx
-    } else if (this.terrain.canWalk(x, nz)) {
+    } else if (this.clearStep(x, nz)) {
       p.z = nz
     }
 
@@ -118,7 +184,13 @@ export class Walker {
         this.step(this.terrain.surface(p.x, p.z), running)
       }
     }
-    if (!this.inAir) p.y = base
+    if (!this.inAir) {
+      // Feet stay on each tread while the head follows the smaller height changes.
+      if (Math.abs(p.y - base) > 0.08)
+        this.stepOffset = T.MathUtils.clamp(this.stepOffset + p.y - base, -0.19, 0.19)
+      p.y = base
+    }
+    this.stepOffset = T.MathUtils.damp(this.stepOffset, 0, 17, dt)
 
     const distance = this.inAir ? 0 : Math.hypot(p.x - x, p.z - z)
     this.sway = T.MathUtils.damp(this.sway, Math.min(1.35, distance / dt / 2), 10, dt)
@@ -132,6 +204,7 @@ export class Walker {
   update(dt: number, time: number) {
     const eye = this.camera.position
     if (this.mode === 'walk') {
+      if (dt > 0) this.terrain.prepareStep?.(this.feet, time)
       const right = this.moveX + Number(this.keys.has('KeyD')) - Number(this.keys.has('KeyA'))
       const forward = this.moveY + Number(this.keys.has('KeyW')) - Number(this.keys.has('KeyS'))
       const running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
@@ -144,11 +217,13 @@ export class Walker {
       const count = Math.ceil(elapsed * 60)
       for (let i = 0; i < count; i++) this.advance(elapsed / count, vx, vz, running)
       eye.copy(this.feet)
-      eye.y += eyeHeight - 0.017 * this.sway * Math.cos(this.stride * 2 * Math.PI)
+      eye.y += eyeHeight + this.stepOffset - 0.017 * this.sway * Math.cos(this.stride * 2 * Math.PI)
     } else {
+      if (this.rest?.advance) this.yaw += this.rest.advance(this.motion?.travelTime(dt) ?? dt, time, this.fixedEye)
       eye.copy(this.fixedEye)
       if (this.mode === 'sit') eye.y += Math.sin(time * 1.35) * 0.012
     }
     this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ')
+    this.motion?.apply(dt)
   }
 }

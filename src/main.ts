@@ -1,8 +1,10 @@
+import { softLight } from './core/softLight'
 import * as T from 'three'
 import { Soundscape } from './audio'
 import { FilmCamera } from './camera'
 import type { SceneDescriptor, SceneInstance } from './core/scene'
 import { Walker } from './player'
+import { ViewMotion } from './player/viewMotion'
 import { findScene, scenes } from './scenes'
 import { announce, controls, dismiss, get, prompt } from './ui'
 
@@ -39,20 +41,43 @@ function start() {
   const camera = new T.PerspectiveCamera(67, innerWidth / innerHeight, 0.045, 630)
   const renderer = new T.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: false, // The scene render target owns the multisample buffer.
     alpha: false,
     powerPreference: 'high-performance',
   })
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFSoftShadowMap
   renderer.shadowMap.autoUpdate = false
+  const drawView = softLight(renderer)
 
   const audio = new Soundscape()
   let currentDescriptor = readInitialScene()
   let activeScene: SceneInstance = currentDescriptor.create(scene)
   audio.setAmbient(activeScene.ambient)
 
-  const player = new Walker(camera, activeScene.terrain, (s, r) => audio.step(s, r))
+  // A single still dissolves over the new view on long transitions. Keep
+  // WebGL's preserveDrawingBuffer off, and release the copy at the end.
+  const dissolve = () => {
+    if (screen !== 'walk' || switching) return
+    const still = document.createElement('canvas')
+    const context = still.getContext('2d')
+    if (!context) return
+    const ratio = Math.min(1, 1600 / Math.max(canvas.width, canvas.height))
+    still.width = Math.round(canvas.width * ratio)
+    still.height = Math.round(canvas.height * ratio)
+    drawView(scene, camera)
+    context.drawImage(canvas, 0, 0, still.width, still.height)
+    still.className = 'departing'
+    canvas.after(still)
+    const fade = still.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration: 620,
+      easing: 'ease-in-out',
+      fill: 'forwards',
+    })
+    fade.onfinish = () => still.remove()
+  }
+  const motion = reduced ? undefined : new ViewMotion(camera, dissolve)
+  const player = new Walker(camera, activeScene.terrain, (s, r) => audio.step(s, r), motion)
   const direction = new T.Vector3()
   const film = new FilmCamera(
     canvas,
@@ -66,6 +91,7 @@ function start() {
   let screen: Screen = 'intro'
   let photo = false,
     muted = false,
+    flowing = true,
     shutter = false,
     exposing = false,
     dragHint = false,
@@ -73,6 +99,10 @@ function start() {
   let filmFov = 57,
     scopeFov = 34,
     clock = 0
+  const focus = new T.Vector3()
+  let subjectIndex = -1
+  let followSubject = false
+  let autoZoom = false
   let movingShadowsUntil = 0,
     changed = true
   const shadowAnchor = new T.Vector3()
@@ -80,7 +110,8 @@ function start() {
 
   const isWalking = () => screen === 'walk'
   const telescope = () => player.mode === 'telescope'
-  const target = () => activeScene.target(camera.position, camera.getWorldDirection(direction))
+  const target = () =>
+    motion?.active ? null : activeScene.target(camera.position, camera.getWorldDirection(direction))
   const unlock = () => {
     if (document.pointerLockElement === canvas) document.exitPointerLock()
   }
@@ -90,6 +121,21 @@ function start() {
     subtitleEl.textContent = currentDescriptor.subtitle
     returnBtn.textContent = currentDescriptor.returnLabel
     pauseTitle.textContent = currentDescriptor.name
+    const stops = get('#stops')
+    stops.replaceChildren()
+    for (const stop of currentDescriptor.stops) {
+      const button = document.createElement('button')
+      button.textContent = stop.name
+      button.onclick = () => {
+        if (switching) return
+        if (!player.visit(stop)) return announce('这里暂时走不过去')
+        photo = false
+        changed = true
+        show('walk')
+        if (!reduced) veil.animate([{ opacity: 0.82 }, { opacity: 0 }], { duration: 480, easing: 'ease-out' })
+      }
+      stops.append(button)
+    }
     document.body.style.background = currentDescriptor.background
     const metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
     if (metaTheme) metaTheme.content = currentDescriptor.themeColor
@@ -128,9 +174,11 @@ function start() {
   }
 
   function applySceneSwap(desc: SceneDescriptor, enterWalk: boolean) {
+    player.stand()
     activeScene.dispose()
     currentDescriptor = desc
     activeScene = desc.create(scene)
+    activeScene.setTimeFlow(flowing && enterWalk)
     audio.setAmbient(activeScene.ambient)
     player.setTerrain(activeScene.terrain)
     photo = false
@@ -204,6 +252,7 @@ function start() {
     player.clear()
     shutter = false
     if (previous === 'intro') {
+      activeScene.setTimeFlow(flowing)
       get('#intro').classList.add('leaving')
       window.setTimeout(() => (get('#intro').hidden = true), 660)
     }
@@ -220,13 +269,27 @@ function start() {
     }
     audio.setPaused(screen === 'pause')
   }
+  function nextView() {
+    const views = activeScene.scopeViews
+    if (!views?.length) return
+    if (!reduced && !document.querySelector('canvas.departing')) dissolve()
+    subjectIndex = (subjectIndex + 1) % views.length
+    followSubject = autoZoom = true
+    announce(views[subjectIndex].name)
+  }
   function exitScope() {
     player.stand()
     hud()
   }
+  // Leave enough travel beyond a tracked composition to inspect the
+  // passengers, even when the second balloon has drifted further away.
+  const minScopeFov = 1.15
   function zoom(delta: number) {
     if (!isWalking()) return
-    if (telescope()) scopeFov = T.MathUtils.clamp(scopeFov + delta * 0.72, 9, 52)
+    if (telescope()) {
+      autoZoom = false
+      scopeFov = T.MathUtils.clamp(scopeFov * Math.exp(delta * 0.044), minScopeFov, 52)
+    }
     if (photo) filmFov = T.MathUtils.clamp(filmFov + delta, 24, 78)
   }
   function shoot() {
@@ -248,7 +311,9 @@ function start() {
       movingShadowsUntil = clock + 0.85
     } else {
       scopeFov = 34
-      player.pose(a.kind, a.eye, a.yaw, a.pitch)
+      followSubject = autoZoom = false
+      subjectIndex = -1
+      player.pose(a.kind, a.eye, a.yaw, a.pitch, a.rest)
       hud()
     }
   }
@@ -288,7 +353,10 @@ function start() {
     }
     if (code === 'Equal') zoom(-4)
     if (code === 'Minus') zoom(4)
-    if (telescope()) return
+    if (telescope()) {
+      if (code === 'KeyQ') nextView()
+      return
+    }
     if (code === 'KeyC') {
       photo = !photo
       hud()
@@ -311,6 +379,14 @@ function start() {
     if (!dragHint) announce(touch ? '左侧移动，右侧滑动环顾' : 'WASD 漫步　·　移动鼠标环顾')
   }
   get('#resume').onclick = () => show('walk')
+  const flow = get<HTMLButtonElement>('#flow')
+  flow.onclick = () => {
+    flowing = !flowing
+    activeScene.setTimeFlow(flowing)
+    flow.setAttribute('aria-pressed', String(flowing))
+    flow.textContent = flowing ? '定格天色' : '让天色流转'
+    announce(flowing ? '天色慢慢流转，两小时走过一昼夜' : '留住这一刻的光')
+  }
   returnBtn.onclick = () => {
     player.reset()
     photo = false
@@ -329,6 +405,7 @@ function start() {
     isWalking,
     command,
     (x, y) => {
+      if (telescope() && (x || y)) followSubject = autoZoom = false
       const k = telescope() ? scopeFov / 35 : photo ? filmFov / 67 : 1
       player.look(x * k, y * k)
     },
@@ -365,13 +442,16 @@ function start() {
   window.addEventListener('resize', resize)
   resize()
 
+  const overlay = get('#hud')
+  let resting = false
+  let lastShadowTime = 0
   let prev = performance.now(),
     first = true
   function draw(now: number) {
     const dt = T.MathUtils.clamp((now - prev) * 0.001, 0, 0.16)
     prev = now
     if (screen === 'pause' || screen === 'album') {
-      if (changed) renderer.render(scene, camera)
+      if (changed) drawView(scene, camera)
       changed = false
       return
     }
@@ -380,22 +460,55 @@ function start() {
       activeScene.introCamera(camera, clock, reduced)
     } else {
       player.update(dt, clock)
+      if (resting !== (player.mode === 'sit')) {
+        resting = player.mode === 'sit'
+        overlay.classList.toggle('resting', resting)
+      }
       const goal = telescope() ? scopeFov : photo ? filmFov : 67
       camera.fov = reduced ? goal : T.MathUtils.damp(camera.fov, goal, 14, dt)
       if (photo) film.setFov(camera.fov)
-      else prompt(telescope() ? '离开望远镜' : player.mode === 'sit' ? '起身' : target()?.label)
+      else prompt(player.mode !== 'walk' ? player.exitLabel : target()?.label)
     }
+    // At long range the regular 4.5 cm near plane loses the depth separation
+    // between small details such as the binocular rims and their lenses.
+    camera.near = telescope() ? 0.62 : 0.045
     camera.updateProjectionMatrix()
     const eye = camera.position
     const state = activeScene.update(dt, clock, eye)
+    // Sample *after* the scene moves. Even one frame of lag at long focal
+    // lengths can leave a banking bird outside the visible circle.
+    if (telescope() && followSubject && !motion?.active) {
+      const view = activeScene.scopeViews?.[subjectIndex]
+      if (view) {
+        const distance = eye.distanceTo(view.point)
+        const diameter = 2 * distance * Math.min(1, camera.aspect)
+        if (autoZoom) {
+          scopeFov = T.MathUtils.clamp(T.MathUtils.radToDeg(2 * Math.atan2(view.span, diameter)), minScopeFov, 52)
+        }
+        if (view.closeup) {
+          const { point, span } = view.closeup
+          scopeFov = Math.max(scopeFov, T.MathUtils.radToDeg(2 * Math.atan2(span, diameter)))
+          const visible = diameter * Math.tan(T.MathUtils.degToRad(camera.fov * 0.5))
+          const wide = T.MathUtils.smoothstep(visible, span, view.span)
+          player.track(focus.lerpVectors(point, view.point, wide))
+        } else player.track(view.point)
+      }
+    }
     if (state.event && isWalking()) audio.play(state.event)
     audio.update(dt, state.audio)
-    if (changed || clock < movingShadowsUntil || eye.distanceToSquared(shadowAnchor) > 16) {
+    if (
+      changed ||
+      clock < movingShadowsUntil ||
+      eye.distanceToSquared(shadowAnchor) > 16 ||
+      (state.dynamicShadows && clock - lastShadowTime >= 0.125) ||
+      (flowing && clock - lastShadowTime > 0.18)
+    ) {
+      lastShadowTime = clock
       renderer.shadowMap.needsUpdate = true
       shadowAnchor.copy(eye)
     }
     changed = false
-    renderer.render(scene, camera)
+    drawView(scene, camera)
     if (shutter) {
       shutter = false
       if (isWalking() && photo) {

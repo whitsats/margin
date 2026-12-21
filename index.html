@@ -32,7 +32,7 @@
         <button data-code="KeyT"><kbd>T</kbd>天色</button>
         <button data-code="Escape"><kbd>ESC</kbd>暂停</button>
       </div>
-      <div id="scope" hidden><button data-code="Minus">−</button><span>滚轮变焦</span><button data-code="Equal">＋</button></div>
+      <div id="scope" hidden><button data-code="Minus">−</button><span>滚轮变焦　·　Q 换景　·　移动视角解除跟随</span><button data-code="KeyQ">换景</button><button data-code="Equal">＋</button></div>
       <button id="action" data-code="KeyE" hidden><kbd>E</kbd><span></span></button>
       <div id="stick"><i></i></div>
     </div>
@@ -40,6 +40,8 @@
       <div class="menu">
         <h2 id="pause-title">漫步暂停</h2>
         <div id="pause-places" class="places pause-places" role="group" aria-label="切换地点"></div>
+        <nav id="stops" aria-label="直接前往附近的风景"></nav>
+        <p class="touch-guide">左手推摇杆漫步，右手滑动环顾<br>看向身旁的物件，轻触提示就能互动</p>
         <dl>
           <div><dt>W A S D</dt><dd>漫步</dd></div>
           <div><dt>Shift</dt><dd>轻跑</dd></div>
@@ -53,7 +55,11 @@
           <div><dt>T</dt><dd>切换天色</dd></div>
         </dl>
         <button class="primary" id="resume">继续漫步</button>
-        <div class="settings"><button id="mute">声音开</button><button id="return">回到栈道</button></div>
+        <div class="settings">
+          <button id="mute">声音开</button>
+          <button id="flow" aria-pressed="true" title="两小时走过一昼夜，随时停住光线">定格天色</button>
+          <button id="return">回到栈道</button>
+        </div>
       </div>
     </section>
     <section class="screen" id="paper" hidden>

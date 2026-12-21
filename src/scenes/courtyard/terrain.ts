@@ -1,8 +1,17 @@
+import { grassClump, meadowTexture } from '../../core/meadow'
+import { trailEdges } from '../../core/verge'
+import { GroveShadows } from '../../core/shade'
+import { LeafLayers } from '../../core/leafLayers'
+import { terrainEdge, valleyRim } from '../../core/extent'
 import * as T from 'three'
 import { buildMountainRange, buildOrganicStonePath, type ColliderSet } from '../../core/craft'
 import type { Surface } from '../../core/scene'
 import { Batch, clamp, mix, random, smooth, type XYZ } from '../../core/shapes'
+import { groundMaterial } from '../../core/soil'
+import { shadeFoot, WornFlagstones } from '../../core/stone'
 import { buildGinkgoTree, buildMapleTree, buildSpruceTree } from '../../core/trees'
+import { FoliageCell, createBarkMaterial, createBiomeCanopyMaterial } from '../../core/foliage'
+import { createBank } from './shore'
 
 export const waterY = 3.55
 
@@ -26,7 +35,8 @@ export function pondRadius(x: number, z: number): number {
 }
 
 export function inPond(x: number, z: number): boolean {
-  return pondRadius(x, z) < 0.99
+  const radius = pondRadius(x, z)
+  return radius < 0.99 || (radius < 1.13 && ground(x, z) < waterY + 0.01)
 }
 
 export function onBridge(x: number, z: number): boolean {
@@ -56,7 +66,7 @@ function rawLand(x: number, z: number): number {
   // Wide walkable basin (~58m radius) transitioning smoothly into steep rocky autumn mountainsides.
   const dOuter = Math.hypot(x / 58, (z + 8) / 66)
   const outerWall =
-    smooth(0.84, 1.38, dOuter) * (34 + 9 * Math.sin(x * 0.07 + z * 0.06) + 6 * Math.cos(x * 0.1 - z * 0.09))
+    smooth(0.94, 1.55, dOuter) * (21 + 6 * Math.sin(x * 0.07 + z * 0.06) + 4 * Math.cos(x * 0.1 - z * 0.09))
 
   // Gentle walkable hills in the outer east/west maple groves so roaming feels lush and organic.
   const groveHills =
@@ -67,8 +77,9 @@ function rawLand(x: number, z: number): number {
     0.38 * Math.cos(z * 0.22 - x * 0.19) +
     0.18 * Math.sin(x * 0.38 - z * 0.34)
 
-  const southPathFlat = z > 4.5 && z < 36 ? 1 - smooth(2.6, 7.5, Math.abs(x - pathX(z))) : 0
-  const northPathFlat = z < -16.5 && z > -55 ? 1 - smooth(2.5, 7.0, Math.abs(x - upperTrailX(z))) : 0
+  const southPathFlat = smooth(2, 5, z) * smooth(44, 35, z) * (1 - smooth(2.6, 7.5, Math.abs(x - pathX(z))))
+  const northPathFlat =
+    smooth(-13, -17, z) * smooth(-64, -53, z) * (1 - smooth(2.5, 7, Math.abs(x - upperTrailX(z))))
   const gardenFlat = smooth(18, 12.5, Math.hypot(x, z + 2.5))
   const overlookFlat = smooth(10.5, 6.0, Math.hypot(x - upperTrailX(-50), z + 50))
   const flatMask = Math.max(gardenFlat, southPathFlat * 0.92, northPathFlat * 0.92, overlookFlat * 0.95)
@@ -80,13 +91,24 @@ function rawLand(x: number, z: number): number {
   const basin = smooth(1.12, 0.78, pr)
   y = mix(y, 2.45 + 0.22 * Math.sin(x * 0.55 + z * 0.42), basin)
 
+  // Fill behind the approach planks, including the last sloped triangle before the bridge.
+  y = mix(y, 4, smooth(3.5, 1.8, Math.abs(x)) * smooth(3, 4, z) * smooth(6, 5, z))
+
   // Keep tea pavilion terrace & upper overlook cleanly graded.
   y = mix(y, 4.0, smooth(9.2, 5.8, Math.hypot(x, z + 12.6)))
-  y = mix(y, 15.2, overlookFlat)
-  return y
+  const clearing = smooth(17, 6, Math.abs(x - upperTrailX(-50))) * smooth(-53, -46, z) * smooth(-23, -37, z)
+  y = mix(y, base - 0.82, clearing)
+  y = mix(y, 15.2, smooth(6.8, 2.2, Math.hypot(x - upperTrailX(-50), z + 50)))
+  // Open the skyline behind the teahouse, keeping the maple walk and
+  // the lip of the overlook at their original elevations.
+  const ledges =
+    3.1 * Math.sin(0.22 * x - 0.14 * z) +
+    2.4 * Math.cos(0.31 * z + 0.085 * x) +
+    0.83 * Math.sin(0.71 * x + 0.38 * z)
+  return y + valleyRim(x, z) * 0.72 + smooth(62, 90, Math.hypot(x, z)) * (ledges - 0.46 * outerWall)
 }
 
-const edge = 116
+const edge = terrainEdge
 const size = edge * 2 + 1
 const heights = new Float32Array(size * size)
 for (let i = 0; i < size * size; i++) {
@@ -156,36 +178,6 @@ function makeWindMat(clock: { value: number }, flowers = false) {
   return mat
 }
 
-function mossBlades(count: number) {
-  const b = new Batch(),
-    rnd = random(44)
-  for (let i = 0; i < count; i++) {
-    const x = (rnd() - 0.5) * 0.85,
-      z = (rnd() - 0.5) * 0.85
-    const a = rnd() * 6.28,
-      dx = Math.sin(a) * 0.052,
-      dz = Math.cos(a) * 0.052
-    const h = 0.45 + rnd() * 0.52
-    const l: XYZ = [x - dx, -0.1, z - dz],
-      r: XYZ = [x + dx, -0.1, z + dz]
-    const m: XYZ = [x + dx * 1.1, h * 0.55, z + dz],
-      top: XYZ = [x + 0.07 + x * 0.36, h, z + z * 0.36]
-    b.face(0xffffff, l, r, m)
-    b.face(0xffffff, l, m, top)
-    for (let k = 0; k < 6; k++) {
-      const t = [0.36, 0.36, 0.94, 0.36, 0.94, 1.38][k]
-      b.colors.splice(b.colors.length - 18 + k * 3, 3, t, t, 0.78 * t)
-    }
-  }
-  const g = new T.BufferGeometry()
-  g.setAttribute('position', new T.Float32BufferAttribute(b.positions, 3))
-  g.setAttribute('color', new T.Float32BufferAttribute(b.colors, 3))
-  const normals = []
-  for (let i = 0; i < b.colors.length / 3; i++) normals.push(0, 1, 0)
-  g.setAttribute('normal', new T.Float32BufferAttribute(normals, 3))
-  return g
-}
-
 function gardenBlossom() {
   const b = new Batch()
   b.rod(0x4a7438, [0, -0.08, 0], [0.02, 0.64, 0], 0.012, 0.008, 3)
@@ -216,9 +208,12 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
   const fallenMaple = new T.Color(0xc46032)
   const fallenGold = new T.Color(0xdba13b)
   const gravel = new T.Color(0xd2cab8)
+  const shoreGravel = new T.Color(0xc0af8b)
+  const shoreMoss = new T.Color(0x69843f)
   const pondBed = new T.Color(0x3a4d4a)
   const cliffRock = new T.Color(0x6c6862)
 
+  const mask = new Float32Array(pos.count * 3)
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i)
     const z = pos.getZ(i)
@@ -234,17 +229,22 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
     const goldPatch = clamp(0.5 + 0.5 * Math.cos(x * 0.19 + z * 0.24) + (rand() - 0.5) * 0.3)
     c.lerp(fallenMaple, smooth(0.6, 0.94, maplePatch) * 0.52)
     c.lerp(fallenGold, smooth(0.66, 0.96, goldPatch) * 0.38)
-    const shoreBand = smooth(0.98, 1.16, pr) * (1 - smooth(1.36, 1.62, pr))
-    c.lerp(gravel, Math.max(shoreBand * 0.82, onSouth * 0.55, onNorth * 0.52))
+    const bank = pr + 0.035 * Math.sin(z * 2.1 - x) + 0.025 * Math.sin(x * 2.7)
+    const shoreBand = smooth(1.03, 1.22, bank) * (1 - smooth(1.29, 1.55, bank))
+    c.lerp(shoreMoss, smooth(1.24, 1.02, bank) * 0.76)
+    c.lerp(shoreGravel, shoreBand * 0.65)
+    c.lerp(gravel, Math.max(onSouth * 0.55, onNorth * 0.52))
     c.lerp(pondBed, smooth(1.03, 0.84, pr) * 0.92)
     c.lerp(cliffRock, smooth(0.65, 1.32, steep) * 0.9)
     c.multiplyScalar(0.91 + rand() * 0.16)
+    mask.set([Math.max(onSouth, onNorth), smooth(0.65, 1.32, steep), shoreBand], 3 * i)
     colors.push(c.r, c.g, c.b)
   }
 
   g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   g.computeVertexNormals()
-  const terrain = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, flatShading: true }))
+  const terrain = new T.Mesh(g, groundMaterial(g, 'courtyard', mask))
+  terrain.name = 'courtyard-terrain'
   terrain.receiveShadow = true
   scene.add(terrain)
 
@@ -252,6 +252,7 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
   const stonePal = [0x8b8980, 0x9c988e, 0x7d7e77, 0xa8a295, 0x8d887d, 0x979388]
   buildOrganicStonePath(scene, {
     zStart: 35.5,
+    worn: true,
     zEnd: 4.8,
     pathX,
     ground,
@@ -261,6 +262,7 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
   })
   buildOrganicStonePath(scene, {
     zStart: -17.4,
+    worn: true,
     zEnd: -50.0,
     pathX: upperTrailX,
     ground,
@@ -270,8 +272,19 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
   })
 
   // Mossy stepping stones curving around both banks & behind the tea pavilion.
-  const stepping = new Batch()
+  const stepping = new WornFlagstones()
   const stepCols = [0x928f86, 0x85847c, 0xa19d92, 0x7c7b74]
+  const slab = (x: number, z: number, r: number, tint: number) => {
+    const spin = rand() * 6
+    const corners = Array.from({ length: 9 }, (_, j): XYZ => {
+      const a = spin + (j * Math.PI * 2) / 9
+      const radius = r * (1 + 0.12 * Math.cos(a * 3 - spin))
+      const px = x + Math.sin(a) * radius,
+        pz = z + Math.cos(a) * radius
+      return [px, ground(px, pz) + 0.047, pz]
+    })
+    stepping.add([x, ground(x, z) + 0.055, z], corners, tint, ground)
+  }
   for (let i = 0; i < 42; i++) {
     const a = (i / 42) * Math.PI * 2
     const sx = Math.cos(a) * 11.4
@@ -279,26 +292,24 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
     if (Math.abs(sx) < 2.3 && sz > 3.2) continue
     if (onPavilion(sx, sz) || onPavilionSteps(sx, sz) || inPond(sx, sz)) continue
     if (sz < -8.2 && Math.abs(sx) < 5.3) continue
-    const sy = ground(sx, sz)
     const r = 0.36 + rand() * 0.18
-    stepping.tube(stepCols[i % stepCols.length], [sx, sy + 0.03, sz], r * 0.94, r, 0.09, 7, [0, rand() * 6, 0])
+    slab(sx, sz, r, stepCols[i % stepCols.length])
   }
   for (let x = -7.5; x <= 7.5; x += 1.25) {
     const sz = -17.3 - 0.5 * Math.cos(x * 0.35)
-    const sy = ground(x, sz)
-    stepping.tube(stepCols[Math.abs(Math.round(x)) % stepCols.length], [x, sy + 0.03, sz], 0.42, 0.46, 0.09, 7, [0, rand() * 6, 0])
+    slab(x, sz, 0.45, stepCols[Math.abs(Math.round(x)) % stepCols.length])
   }
-  stepping.build(scene, false)
+  stepping.build(scene)
 
   // Distant multi-ridge misty autumn mountain silhouettes.
   buildMountainRange(
     scene,
     [
-      [-155, -145, 72, 62],
-      [-45, -172, 82, 72],
-      [78, -155, 76, 66],
-      [165, -36, 72, 56],
-      [-162, -32, 68, 58],
+      [-155, -145, 89, 122],
+      [-45, -172, 89, 135],
+      [78, -155, 86, 114],
+      [165, -36, 79, 108],
+      [-162, -32, 76, 111],
       [-105, 148, 74, 48],
       [115, 142, 76, 52],
     ],
@@ -306,16 +317,17 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
       base: 0x625a5d,
       mid: 0x86574c,
       cap: 0xa66b46,
-      tree: 0x3b4d3f,
       baseY: 4,
       seed: 540,
     },
   )
 
-  const cells = new Map<number, Batch>()
+  const layered = new LeafLayers()
+  const shade = new GroveShadows(ground)
+  const cells = new Map<number, FoliageCell>()
   const cluster = (x: number, z: number) => {
     const key = Math.floor(x / 34) * 100 + Math.floor(z / 34)
-    if (!cells.has(key)) cells.set(key, new Batch())
+    if (!cells.has(key)) cells.set(key, new FoliageCell(key, layered, shade))
     return cells.get(key)!
   }
 
@@ -334,14 +346,9 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
       for (let k = 0; k < 4; k++) {
         const ly = y + h * (0.62 + k * 0.12)
         const t = (ly - y) / h
-        b.lump(
-          0x6a9a47,
-          [x + leanX * t + (rand() - 0.5) * 0.55, ly, z + leanZ * t + (rand() - 0.5) * 0.55],
-          [0.52, 0.14, 0.4],
-          [0.08, rand() * 6, 0.12],
-          0,
-          0.22,
-        )
+        const tip: XYZ = [x + leanX * t + (rand() - 0.5) * 0.55, ly, z + leanZ * t + (rand() - 0.5) * 0.55]
+        b.rod(col, [x + leanX * (t - 0.035), ly - h * 0.035, z + leanZ * (t - 0.035)], tip, 0.017, 0.006, 5)
+        b.bamboo(tip, rand() * 6)
       }
     }
     colliders.circle(cx, cz, 0.92)
@@ -370,6 +377,7 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
   ]
   for (const [x, z, h, kind] of heroTrees) {
     const y = ground(x, z)
+    shadeFoot(g, x, z, 0.38 * h, 0.62)
     const b = cluster(x, z)
     colliders.circle(x, z, 0.34 + h * 0.03)
     if (kind === 'maple') buildMapleTree(b, x, y, z, h, rand, true)
@@ -401,7 +409,8 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
     const y = ground(x, z)
     const b = cluster(x, z)
     const close = Math.hypot(x, z + 6) < 48
-    if (close) colliders.circle(x, z, 0.45)
+    shadeFoot(g, x, z, 2.7)
+    colliders.circle(x, z, 0.45)
     const r = rand()
     if (r < 0.45) buildMapleTree(b, x, y, z, 5.4 + rand() * 4.4, rand, close)
     else if (r < 0.72) buildGinkgoTree(b, x, y, z, 6.2 + rand() * 4.8, rand, close)
@@ -410,6 +419,7 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
 
   // Mossy shore rocks & garden shrubs throughout the estate.
   const shrubCols = [0x4c7036, 0x5d823b, 0x6f8e3d, 0x9c4b2d, 0xb86d32]
+  const bank = createBank(waterY, ground)
   for (let i = 0; i < 64; i++) {
     const a = (i / 64) * Math.PI * 2 + rand() * 0.08
     const wobble = 1 + 0.06 * Math.sin(a * 3 + 0.5) + 0.04 * Math.cos(a * 5 - 0.8)
@@ -417,13 +427,12 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
     const x = Math.cos(a) * 9.5 * wobble * rad
     const z = -2.5 + Math.sin(a) * 6.7 * wobble * rad
     if (Math.abs(x) < 2.6 && (z > 2.2 || z < -6.5)) continue
-    const y = ground(x, z)
     const s = 0.34 + rand() * 0.62
-    const b = cluster(x, z)
-    b.lump(0x6b6d66, [x, y + s * 0.14, z], [s * 1.15, s * 0.56, s * 0.88], [0.08, rand() * 6, 0.1], 1, 0.34)
-    b.lump(0x617d3e, [x, y + s * 0.39, z], [s * 0.75, s * 0.15, s * 0.64], [0.05, rand() * 6, 0.05], 0, 0.14)
+    shadeFoot(g, x, z, 0.72 + s)
+    bank.place(x, z, s, rand() * 6, rand())
     if (s > 0.72) colliders.circle(x, z, s * 0.6)
   }
+  bank.build(scene, terrain.material)
   for (let i = 0; i < 380; i++) {
     const x = (rand() - 0.5) * 115
     const z = (rand() - 0.5) * 120 - 8
@@ -433,31 +442,56 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
     if (Math.abs(x) < 8 && z < -15.5 && z > -18.8) continue
     const y = ground(x, z)
     const s = 0.24 + rand() * 0.58
+    shadeFoot(g, x, z, 0.8 + s)
     const b = cluster(x, z)
     const isShrub = rand() < 0.74
+    if (!isShrub && s > 0.72) colliders.circle(x, z, s * 0.68)
     for (let j = 0; j < 3; j++) {
       const a = s * (0.52 + j * 0.22)
-      b.lump(
-        isShrub ? shrubCols[Math.floor(rand() * shrubCols.length)] : 0x73736b,
-        [x + (rand() - 0.5) * s * 0.8, y + a * 0.18, z + (rand() - 0.5) * s * 0.8],
-        [a * 1.1, a * (isShrub ? 0.75 : 0.55), a],
-        [0.08, rand() * 6, 0.1],
-        j % 2,
-        0.36,
-      )
+      const shade = isShrub ? shrubCols[Math.floor(rand() * shrubCols.length)] : 0x73736b
+      const u = x + (rand() - 0.5) * s * 0.8,
+        v = z + (rand() - 0.5) * s * 0.8
+      const spin = rand() * 6
+      if (isShrub) b.shrub(shade, [u, ground(u, v), v], a, spin, Math.hypot(x, z) < 42, 'maple')
+      else b.lump(shade, [u, y + a * 0.18, v], [a * 1.1, a * 0.55, a], [0.08, spin, 0.1], 1, 0.26)
     }
   }
 
-  const mat = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true })
-  for (const batch of cells.values()) batch.build(scene, true, mat)
+  const clock = { value: 0 }
+  const leaves = createBiomeCanopyMaterial(clock, 'autumn')
+  const mat = createBarkMaterial()
+  shade.mount(scene, 'grove-shadows')
+  layered.mount(scene, clock)
+  for (const batch of cells.values()) batch.finish(scene, mat, leaves)
 
   // Wind-swaying moss grass, shoreline reeds & autumn wildflowers across the expanded 110m valley!
-  const clock = { value: 0 }
   const grassMat = makeWindMat(clock, false)
   const flowerMat = makeWindMat(clock, true)
-  const blade = mossBlades(6)
-  const tuft = mossBlades(2)
+  trailEdges(scene, 'courtyard', clock, {
+    ground,
+    paths: [
+      [pathX, 5.31, 35],
+      [upperTrailX, -50, -17.6],
+    ],
+    patches: [
+      [-7.42, 14.74, 3],
+      [7.7, 14.4, 2.5],
+      [-5.81, 22.8, 2.7],
+      [6.3, 22.27, 2.95],
+      [-11.6, -27.31, 2.7],
+      [-9.83, 0.6, 2.3],
+      [9.2, 0.36, 2.45],
+    ],
+    clear: (x, z) => pondRadius(x, z) > 1.025 && !onPavilion(x, z) && !onPavilionSteps(x, z),
+  })
+  grassMat.map = meadowTexture()
+  grassMat.alphaToCoverage = true
+  grassMat.alphaTest = 0.32
+  const blade = grassClump(true, 0.61)
+  const tuft = grassClump(false)
   const blossom = gardenBlossom()
+  const slope = new T.Vector3(),
+    up = new T.Vector3(0, 1, 0)
   const grassPalette = [0x6e8d3e, 0x809d44, 0x5c7d38, 0x99ab4b, 0xa89242]
   const flowerPalette = [0xfff8e2, 0xe85a3a, 0xffd24c, 0xf7e3d4, 0xd9462f]
   const dummy = new T.Object3D()
@@ -480,10 +514,17 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
         if (z < -16.5 && z > -53 && Math.abs(x - upperTrailX(z)) < 1.75) continue
         const y = ground(x, z)
         const isReed = pr <= 1.09
-        const h = isReed ? 0.52 + rand() * 0.45 : 0.16 + rand() * 0.28
+        const d = z > 4 ? Math.abs(x - pathX(z)) : z < -16.5 ? Math.abs(x - upperTrailX(z)) : 5
+        const verge = smooth(1.63, 2.89, d + 0.18 * Math.cos(z * 3.71 + x))
+        const h = isReed ? 0.52 + rand() * 0.45 : (0.125 + rand() * 0.206) * (0.44 + 0.56 * verge)
         dummy.position.set(x, y - 0.02, z)
-        dummy.rotation.set(0, rand() * Math.PI * 2, 0)
-        dummy.scale.set(isReed ? 0.55 : 0.68, h, isReed ? 0.55 : 0.68)
+        slope
+          .set(ground(x - 0.12, z) - ground(x + 0.12, z), 0.24, ground(x, z - 0.12) - ground(x, z + 0.12))
+          .normalize()
+        dummy.quaternion.setFromUnitVectors(up, slope)
+        dummy.rotateY(rand() * Math.PI * 2)
+        const width = isReed ? 0.52 : 0.37 + 0.26 * verge
+        dummy.scale.set(width, h, width)
         dummy.updateMatrix()
         mesh.setMatrixAt(count, dummy.matrix)
         mesh.setColorAt(count++, col.set(grassPalette[Math.floor(rand() * grassPalette.length)]))

@@ -2,10 +2,19 @@ import type * as T from 'three'
 
 export type Surface = 'grass' | 'wood' | 'stone' | 'snow' | 'gravel'
 
-export type SoundEvent = { kind: 'chime' } | { kind: 'bell' } | { kind: 'whistle' }
+export type SoundEvent = { kind: 'chime' | 'bell' | 'whistle' | 'water' | 'snow' | 'rustle' }
+
+export interface RestSpot {
+  exitLabel: string
+  /** Point above the dock ladder used on the way to a moving seat. */
+  boarding?: T.Vector3
+  /** Update a moving seat and return its heading change, preserving free look. */
+  advance?: (dt: number, clock: number, eye: T.Vector3) => number
+  leave?: () => void
+}
 
 export type Action =
-  | { kind: 'sit' | 'telescope'; eye: T.Vector3; yaw: number; pitch: number }
+  | { kind: 'sit' | 'telescope'; eye: T.Vector3; yaw: number; pitch: number; rest?: RestSpot }
   | { kind: 'note'; text: string }
   | { kind: 'toast'; text: string; sound?: SoundEvent }
 
@@ -24,6 +33,7 @@ export interface SpawnPoint {
 
 export interface TerrainQuery {
   readonly spawn: SpawnPoint
+  prepareStep?(feet: T.Vector3, clock: number): void
   ground(x: number, z: number): number
   floor(x: number, z: number): number
   surface(x: number, z: number): Surface
@@ -40,6 +50,7 @@ export interface AudioFrame {
   waterDistance: number
   chimeDistance: number
   trainProximity: number
+  trainSpeed?: number
   windStrength: number
   night: number
 }
@@ -47,17 +58,36 @@ export interface AudioFrame {
 export interface SceneUpdate {
   night: number
   audio: AudioFrame
+  dynamicShadows?: boolean
   event?: SoundEvent
 }
 
+export interface ScopeView {
+  name: string
+  /** Live world coordinate and desired diameter of the circular field, in metres. */
+  point: T.Vector3
+  span: number
+  /** Optional framing when the focus is off-centre in the wide view. */
+  closeup?: { point: T.Vector3; span: number }
+}
+
 export interface SceneInstance {
+  readonly scopeViews?: readonly ScopeView[]
   readonly terrain: TerrainQuery
   readonly ambient: AmbientKind
   introCamera(camera: T.PerspectiveCamera, clock: number, reduced: boolean): void
   cycleWeather(): string
+  setTimeFlow(enabled: boolean): void
   target(eye: T.Vector3, direction: T.Vector3): Focus | null
   update(dt: number, clock: number, eye: T.Vector3): SceneUpdate
   dispose(): void
+}
+
+export interface ScenicStop {
+  name: string
+  x: number
+  z: number
+  lookAt: readonly [number, number, number]
 }
 
 export interface SceneDescriptor {
@@ -65,6 +95,7 @@ export interface SceneDescriptor {
   readonly name: string
   readonly english: string
   readonly subtitle: string
+  readonly stops: readonly ScenicStop[]
   readonly returnLabel: string
   readonly themeColor: string
   readonly background: string

@@ -1,9 +1,14 @@
+import { withinTerrain } from '../../core/extent'
 import * as T from 'three'
 import { disposeScene } from '../../core/dispose'
 import { silentAudioFrame, type SceneDescriptor, type SceneInstance } from '../../core/scene'
 import { seascape } from './coast'
+import { seaSpring } from './cascade'
 import { Facilities } from './facilities'
 import { makeLandmarks, type Obstacle } from './landmarks'
+import { addSeaTrip } from './launch'
+import { makeSeaArch } from './reef'
+import { stoneMaterial } from '../../core/outcrop'
 import { deck, floor, ground, makeTerrain, surface } from './terrain'
 import { plant } from './vegetation'
 import { islandAtmosphere } from './weather'
@@ -17,11 +22,16 @@ export function createIslandScene(scene: T.Scene): SceneInstance & {
 } {
   const obstacles: Obstacle[] = []
   const sky = islandAtmosphere(scene)
-  makeTerrain(scene)
+  const stone = stoneMaterial()
+  const land = makeTerrain(scene, stone.map!)
   const landmarks = makeLandmarks(scene, obstacles)
-  const coast = seascape(scene)
-  const plants = plant(scene, obstacles)
+  const cascade = seaSpring(scene, stone)
+  makeSeaArch(scene, stone)
+  const plants = plant(scene, obstacles, land, stone)
+  const coast = seascape(scene, plants.canopyMat)
+  sky.addSea(stone)
   const items = new Facilities(scene)
+  const trip = addSeaTrip(scene, items.interactions, sky.wake)
 
   const worldBlocked = (x: number, z: number) => {
     for (const [cx, cz, r] of obstacles) if ((x - cx) ** 2 + (z - cz) ** 2 < r * r) return true
@@ -32,12 +42,19 @@ export function createIslandScene(scene: T.Scene): SceneInstance & {
     worldBlocked,
     items,
     ambient: 'ocean',
+    scopeViews: [
+      { name: '海风里的鸥', point: coast.gull, span: 2.78 },
+      { name: '白帆与海浪', point: coast.boatTarget, span: 15.4 },
+      { name: '海岬群岛', point: new T.Vector3(-103, 14, -119), span: 55 },
+      { name: '小屋与营地', point: new T.Vector3(-9, 13.6, 3), span: 17 },
+    ],
     terrain: {
       spawn: { x: -39, y: 3.2, z: 53, yaw: 0, pitch: 0 },
       ground,
       floor,
       surface,
       canWalk(x: number, z: number) {
+        if (!withinTerrain(x, z)) return false
         if (worldBlocked(x, z) || items.collides(x, z)) return false
         if (deck(x, z)) return Math.abs(x + 39) <= 2.14 && z < 59.6
         if (ground(x, z) < 0.65) return false
@@ -58,21 +75,26 @@ export function createIslandScene(scene: T.Scene): SceneInstance & {
       camera.rotation.set(pitch, yaw + (reduced ? 0 : 0.008 * Math.sin(clock * 0.17)), 0, 'YXZ')
     },
     cycleWeather: () => sky.cycle(),
+    setTimeFlow: sky.setTimeFlow,
     target: (eye, dir) => items.target(eye, dir),
     update(dt, clock, eye) {
       const night = sky.update(dt, clock, eye)
       plants.update(clock, eye)
       landmarks(clock, night)
-      coast(clock)
+      coast.update(clock)
+      const springDistance = cascade(clock, night, eye)
       items.update(dt, clock, night)
+      const splash = trip(clock, night)
       return {
         night,
+        event: splash ? { kind: 'water' } : undefined,
         audio: {
           ...silentAudioFrame(night),
           fireDistance: eye.distanceTo(items.fire),
           fireLit: items.lit,
           radioDistance: eye.distanceTo(items.radio),
           radioChannel: items.channel,
+          waterDistance: Math.min(eye.y < 2 ? 6 : 999, springDistance * 0.23),
           windStrength: 0.45,
         },
       }
@@ -87,7 +109,12 @@ export const islandScene: SceneDescriptor = {
   id: 'island',
   name: '海岬灯塔',
   english: 'Cape Lighthouse',
-  subtitle: '沿着海边木栈道穿过野花坡，在山顶灯塔旁等一场日落',
+  subtitle: '在栈道救生圈旁乘船出海，或登上灯塔等一场日落',
+  stops: [
+    { name: '乘船处', x: -40.88, z: 49.1, lookAt: [-43.65, 0.85, 49] },
+    { name: '篝火旁', x: -15.1, z: 7.8, lookAt: [-12.75, 11.92, 7.15] },
+    { name: '灯塔下', x: 8.9, z: -33.27, lookAt: [10, 27.45, -36.1] },
+  ],
   returnLabel: '回到栈道',
   themeColor: '#749f9a',
   background: 'linear-gradient(#78afca, #c2d4cd 52%, #5e9b92)',

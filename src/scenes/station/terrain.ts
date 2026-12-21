@@ -1,8 +1,15 @@
+import { trailEdges } from '../../core/verge'
+import { GroveShadows } from '../../core/shade'
+import { LeafLayers } from '../../core/leafLayers'
+import { terrainEdge, valleyRim } from '../../core/extent'
 import * as T from 'three'
+import { shadeFoot } from '../../core/stone'
 import { buildMountainRange, buildRusticFence, type ColliderSet } from '../../core/craft'
+import { createBarkMaterial, createBiomeCanopyMaterial } from '../../core/foliage'
 import type { Surface } from '../../core/scene'
 import { Batch, clamp, mix, random, smooth, type XYZ } from '../../core/shapes'
 import { buildSpruceTree } from '../../core/trees'
+import { powderMaterial, WinterCell } from './powder'
 
 export function pathX(z: number): number {
   if (z <= 11.4) return 0
@@ -34,18 +41,29 @@ function rawLand(x: number, z: number): number {
   const railDist = Math.abs(x - 4.6)
   const railFlat = 1 - smooth(3.2, 10.5, railDist)
   const yardFlat = smooth(18, 10, Math.hypot(x + 1, (z + 2) * 0.52))
-  const laneDist = z > 10 && z < 36 ? Math.abs(x - pathX(z)) : 99
-  const laneFlat = 1 - smooth(2.8, 7.2, laneDist)
+  const laneDist = Math.abs(x - pathX(z))
+  const laneFlat = smooth(8, 12, z) * smooth(45, 34, z) * (1 - smooth(2.8, 7.2, laneDist))
 
   // Expansive ~125m x 135m winter valley: gentle walkable snowy hills on both west & east flanks,
   // rising into steep rock/snow mountain cliffs only around the true outer valley rim (~55-65m out)!
   const westGentle = smooth(-12, -48, x) * (11.5 + 4 * Math.sin(z * 0.06))
   const eastGentle = smooth(11, 46, x) * (12.5 + 4.5 * Math.cos(z * 0.055 - 0.8))
   const dOuter = Math.hypot((x - 4) / 62, z / 68)
+  // Keep the walking hills and rails intact. Only the distant upper
+  // slopes break into wind-scoured snow shelves and exposed stone.
+  const across = x * 0.19 + z * 0.084
+  const spurs =
+    smooth(0.95, 1.41, dOuter) *
+    smooth(7, 27, railDist) *
+    (4.7 * Math.sin(across) +
+      3.6 * Math.cos(z * 0.16 - x * 0.095) +
+      1.5 * Math.sin(2.8 * across + 0.81 * Math.sin(z * 0.56)) +
+      0.68 * Math.cos(x * 0.73 - z * 0.46))
   const rimCliff =
+    spurs +
     smooth(0.84, 1.35, dOuter) *
-    (38 + 9 * Math.sin(x * 0.06 + z * 0.05) + 6 * Math.cos(z * 0.08 - x * 0.07)) *
-    (1 - railFlat * 0.94)
+      (18 + 6 * Math.sin(x * 0.06 + z * 0.05) + 4 * Math.cos(z * 0.08 - x * 0.07)) *
+      smooth(3, 38, railDist)
 
   const drift =
     0.85 * Math.sin(x * 0.14 + z * 0.11) +
@@ -58,14 +76,21 @@ function rawLand(x: number, z: number): number {
   if (laneFlat > 0) y = mix(y, 2.0 + laneRise, laneFlat * 0.9)
 
   // Flat snowy scenic knoll across the tracks [24, -10] overlooking the glowing station & train!
-  y = mix(y, 9.2, smooth(10, 5.2, Math.hypot(x - 24, z + 10)))
+  y = mix(y, 9.2, smooth(8, 2.25, Math.hypot(x - 24, z + 10)))
+  // Grade the lip below the bench to keep the station visible from sitting height.
+  y -= 0.98 * smooth(7.5, 1.5, Math.hypot(x - 19.5, z + 8.8)) * smooth(22.4, 19, x)
   // Keep track bed crisp and level at y = 2.0.
   y = mix(y, 2.0, 1 - smooth(2.6, 4.6, railDist))
   if (x > -8 && x < 2.8 && z > -21.6 && z < 8.4) y = Math.min(y, 2.04)
-  return y
+  const crest = valleyRim(x, z)
+  const cut =
+    1.85 * Math.sin(x * 0.59 + z * 0.16) +
+    2.58 * Math.sin(x * 0.27 - z * 0.31) +
+    0.58 * Math.cos(z * 0.89 - x * 0.9)
+  return y + crest * (0.72 + 0.28 * smooth(6, 22, railDist) + cut * 0.057)
 }
 
-const edge = 116
+const edge = terrainEdge
 const size = edge * 2 + 1
 const heights = new Float32Array(size * size)
 for (let i = 0; i < size * size; i++) {
@@ -84,6 +109,10 @@ export function ground(x: number, z: number): number {
     : heights[k + 1] * (1 - v) + heights[k + size] * (1 - u) + heights[k + size + 1] * (u + v - 1)
 }
 
+const snowmanX = pathX(18) + 1.95
+export const snowmanPos: XYZ = [snowmanX, ground(snowmanX, 18), 18]
+export const snowmanYaw = -1.1
+
 export function floor(x: number, z: number): number {
   if (onPlatform(x, z) || onNorthDeck(x, z) || inWaitingRoom(x, z)) return 2.85
   if (onSteps(x, z)) {
@@ -95,7 +124,8 @@ export function floor(x: number, z: number): number {
 }
 
 export function surface(x: number, z: number): Surface {
-  if (onPlatform(x, z) || onNorthDeck(x, z) || inWaitingRoom(x, z) || onSteps(x, z) || onCrossing(x, z)) return 'wood'
+  if (onPlatform(x, z) || onNorthDeck(x, z) || inWaitingRoom(x, z) || onSteps(x, z) || onCrossing(x, z))
+    return 'wood'
   if (Math.abs(x - 4.6) < 2.6) return 'gravel'
   return 'snow'
 }
@@ -103,22 +133,29 @@ export function surface(x: number, z: number): Surface {
 function makeWinterReedGeo() {
   const b = new Batch(),
     rnd = random(37)
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 7; i++) {
     const x = (rnd() - 0.5) * 0.65,
       z = (rnd() - 0.5) * 0.65
     const a = rnd() * 6.28,
-      dx = Math.sin(a) * 0.036,
-      dz = Math.cos(a) * 0.036
+      dx = Math.sin(a) * 0.014,
+      dz = Math.cos(a) * 0.014
     const h = 0.42 + rnd() * 0.48
     const l: XYZ = [x - dx, -0.08, z - dz],
       r: XYZ = [x + dx, -0.08, z + dz]
-    const m: XYZ = [x + dx + 0.08, h * 0.55, z + dz],
-      top: XYZ = [x + 0.22 + x * 0.35, h, z + z * 0.35]
-    b.face(0xffffff, l, r, m)
-    b.face(0xffffff, l, m, top)
-    for (let k = 0; k < 6; k++) {
-      const t = [0.42, 0.42, 0.9, 0.42, 0.9, 1.25][k]
-      b.colors.splice(b.colors.length - 18 + k * 3, 3, t, t * 0.94, t * 0.8)
+    const mx = x * 1.22 + 0.05,
+      mz = z * 1.22
+    const ml: XYZ = [mx - dx * 0.65, h * 0.63, mz - dz * 0.65],
+      mr: XYZ = [mx + dx * 0.65, h * 0.63, mz + dz * 0.65],
+      top: XYZ = [x * 1.58 + 0.19, h, z * 1.58]
+    const start = b.colors.length
+    b.face(0xffffff, l, r, mr)
+    b.face(0xffffff, l, mr, ml)
+    b.face(0xffffff, ml, mr, top)
+    for (let k = start; k < b.colors.length; k += 3) {
+      const t = 0.62 + (b.positions[k + 1] / h) * 0.75
+      b.colors[k] = t
+      b.colors[k + 1] = t * 0.96
+      b.colors[k + 2] = t * 0.85
     }
   }
   const g = new T.BufferGeometry()
@@ -144,6 +181,7 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
   const ballast = new T.Color(0x50555d)
   const ballastSnow = new T.Color(0x9aa8b8)
 
+  const mask = new Float32Array(pos.count * 3)
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i)
     const z = pos.getZ(i)
@@ -160,12 +198,14 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
     c.lerp(ballast, railMask * 0.85)
     c.lerp(ballastSnow, railMask * (0.22 + 0.22 * rand()))
     c.multiplyScalar(0.94 + rand() * 0.1)
+    mask.set([smooth(2.35, 1.05, laneDist), Math.max(railMask, smooth(0.65, 1.32, steep)), 0], 3 * i)
     colors.push(c.r, c.g, c.b)
   }
 
   g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   g.computeVertexNormals()
-  const terrain = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, flatShading: true }))
+  const terrain = new T.Mesh(g, powderMaterial(g, mask, pathX, snowmanPos, snowmanYaw))
+  terrain.name = 'station-terrain'
   terrain.receiveShadow = true
   scene.add(terrain)
 
@@ -173,14 +213,15 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
   buildMountainRange(
     scene,
     [
-      [-165, -135, 72, 70],
-      [-72, -185, 82, 82],
-      [35, -195, 76, 68],
-      [148, -145, 78, 76],
-      [175, -28, 72, 66],
-      [158, 108, 72, 60],
-      [-158, 72, 68, 64],
-      [-45, 178, 76, 56],
+      [-165, -135, 78, 151],
+      [-72, -185, 89, 137],
+      [35, -195, 91, 125],
+      [148, -145, 81, 137],
+      [175, -28, 84, 162],
+      [158, 108, 88, 144],
+      [57, 181, 84, 137],
+      [-158, 72, 77, 154],
+      [-45, 178, 86, 126],
     ],
     {
       base: 0x4c5d72,
@@ -188,13 +229,16 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
       cap: 0xe3eef9,
       baseY: 2,
       seed: 350,
+      snowy: true,
     },
   )
 
-  const cells = new Map<number, Batch>()
+  const layered = new LeafLayers()
+  const shade = new GroveShadows(ground)
+  const cells = new Map<number, WinterCell>()
   const cluster = (x: number, z: number) => {
     const key = Math.floor(x / 34) * 100 + Math.floor(z / 34)
-    if (!cells.has(key)) cells.set(key, new Batch())
+    if (!cells.has(key)) cells.set(key, new WinterCell(key, layered, shade))
     return cells.get(key)!
   }
 
@@ -203,7 +247,7 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
     [-13.5, 25, 8.4],
     [-14.8, 19, 9.8],
     [-2.0, 23.5, 7.2],
-    [-9.6, 16.5, 7.8],
+    [-12.9, 16.8, 7.3],
     [-12.2, 11.5, 8.8],
     [-11.6, 4.2, 9.4],
     [-11.0, -4.2, 10.4],
@@ -211,7 +255,8 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
     [-6.8, -15.5, 7.6],
     [-8.5, -21.5, 9.8],
     [11.6, -15.8, 8.8],
-    [13.4, -5.8, 9.4],
+    // Leave the view from the east bench open down to the platform.
+    [12.4, -11.9, 9.4],
     [15.6, 4.5, 8.6],
     [14.8, 15.8, 9.2],
     [15.4, -27.5, 10.6],
@@ -221,6 +266,7 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
   ]
   for (const [x, z, h] of heroTrees) {
     const y = ground(x, z)
+    shadeFoot(g, x, z, 0.35 * h, 0.36)
     colliders.circle(x, z, 0.36 + h * 0.03)
     buildSpruceTree(cluster(x, z), x, y, z, h, rand, true, true)
   }
@@ -233,10 +279,11 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
     if (x > -10.5 && x < 5.5 && z > -24 && z < 13.5) continue
     if (Math.hypot(x - 24, z + 10) < 7.5) continue
     if (x > 6.5 && x < 24 && z > 2 && z < 15) continue
-    if (z > 9 && z < 36 && Math.abs(x - pathX(z)) < 4.2) continue
+    if (z > 9 && z < 36 && Math.abs(x - pathX(z)) < 5.9) continue
     const y = ground(x, z)
     const close = Math.hypot(x, z) < 48
-    if (close) colliders.circle(x, z, 0.45)
+    shadeFoot(g, x, z, 2.6, 0.32)
+    colliders.circle(x, z, 0.45)
     buildSpruceTree(cluster(x, z), x, y, z, 5.4 + rand() * 6.8, rand, true, close)
   }
 
@@ -248,16 +295,45 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
     if (x > -9.2 && x < 3.6 && z > -23 && z < 12.6) continue
     if (Math.hypot(x - 24, z + 10) < 5.2) continue
     if (z > 8.2 && z < 35 && Math.abs(x - pathX(z)) < 2.8) continue
-    const y = ground(x, z)
     const s = 0.45 + rand() * 1.25
-    const b = cluster(x, z)
-    b.lump(0x526170, [x, y + s * 0.14, z], [s * 1.1, s * 0.56, s * 0.88], [0.1, rand() * 6, 0.1], 1, 0.3)
-    b.lump(0xe8f1fa, [x, y + s * 0.38, z], [s * 0.84, s * 0.22, s * 0.74], [0.05, rand() * 6, 0.05], 0, 0.12)
-    if (s > 0.9 && Math.hypot(x, z) < 48) colliders.circle(x, z, s * 0.65)
+    shadeFoot(g, x, z, 1 + s, 0.35)
+    cluster(x, z).outcrop(x, z, s, rand() * 6, rand(), ground)
+    if (s > 0.9) colliders.circle(x, z, s * 0.65)
   }
 
+  // Evergreen undergrowth with snow gathered on the upper branches.
+  // Keep the layout independent of the seed that sets tree and boulder positions.
+  const bushes = random(106)
+  for (let i = 0; i < 96; i++) {
+    const x = bushes() * 66 - 33,
+      z = bushes() * 64 - 32
+    if (
+      Math.abs(x - 4.6) < 5 ||
+      (x > -11 && x < 5 && z < 14 && z > -24) ||
+      Math.abs(x - pathX(z)) < 4.6 ||
+      Math.hypot(x - 24, z + 10) < 5 ||
+      (z > 3 && z < 15 && x > 6)
+    )
+      continue
+    const cell = cluster(x, z)
+    const size = 0.41 + bushes() * 0.63,
+      base = ground(x, z)
+    for (let k = 0; k < 7; k++) {
+      const a = 2.39 * k + i,
+        r = size * (0.91 - k * 0.074)
+      const tip: XYZ = [x + Math.sin(a) * r, base + (0.25 + k * 0.093) * size, z + Math.cos(a) * r]
+      cell.snowPineSpray(0x375c51, [x, base + size * 0.24, z], tip, size * 0.31)
+    }
+    shadeFoot(g, x, z, size * 1.2, 0.37)
+  }
+  // Small banks left along the outer edge of the sleepers and the path.
+  cluster(3, 18).drift(13, 32, () => 2.94, ground)
+  cluster(6, 18).drift(13, 31, () => 6.26, ground)
+  cluster(-2, 18).drift(12, 26, (z) => pathX(z) - 1.77, ground)
+  shadeFoot(g, snowmanX, 18, 1.15, 0.32)
+
   // Short rustic snow-capped wooden roadside guide rails only along the entry lane (ZERO enclosing cages!).
-  const fenceBatch = new Batch()
+  const fenceBatch = new Batch(true)
   buildRusticFence(
     fenceBatch,
     colliders,
@@ -272,10 +348,28 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
   )
   fenceBatch.build(scene, true)
 
-  const mat = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true })
-  for (const batch of cells.values()) batch.build(scene, true, mat)
+  const clock = { value: 0 }
+  const snowCanopyMat = createBiomeCanopyMaterial(clock, 'winter')
+  const mat = createBarkMaterial()
+  shade.mount(scene, 'grove-shadows')
+  layered.mount(scene, clock)
+  for (const batch of cells.values()) batch.finish(scene, mat, snowCanopyMat)
 
   // Dry golden winter sedge grass tufts poking organically through the snowdrifts.
+  trailEdges(scene, 'station', clock, {
+    ground,
+    paths: [[pathX, 12.5, 38]],
+    patches: [
+      [-4.2, 23.3, 2.3],
+      [8.9, 19, 2.4],
+      [10, -8, 2],
+      [-9.2, 13.92, 1.86],
+      [21, -12.1, 1.6],
+      [-9.5, -13, 1.42],
+    ],
+    clear: (x, z) =>
+      Math.abs(x - 4.6) > 2.42 && Math.hypot(x - snowmanX, z - 18) > 1.67 && !(x > -8 && x < 3 && z < 12.3),
+  })
   const reedGeo = makeWinterReedGeo()
   const reedMat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
   const reedMesh = new T.InstancedMesh(reedGeo, reedMat, 820)
@@ -294,6 +388,7 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
     dummy.position.set(x, y - 0.04, z)
     dummy.rotation.set((rand() - 0.5) * 0.25, rand() * 6.28, (rand() - 0.5) * 0.25)
     dummy.scale.set(0.65, 0.35 + rand() * 0.42, 0.65)
+    if (Math.hypot(x - snowmanX, z - 18) < 1.55) continue
     dummy.updateMatrix()
     reedMesh.setMatrixAt(rCount, dummy.matrix)
     reedMesh.setColorAt(rCount++, col.set(reedCols[i % reedCols.length]))
@@ -302,5 +397,10 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
   reedMesh.computeBoundingSphere()
   scene.add(reedMesh)
 
-  return { extras: [reedGeo] }
+  return {
+    extras: [reedGeo],
+    update(time: number) {
+      clock.value = time
+    },
+  }
 }

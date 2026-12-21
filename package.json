@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:offline": "tsc --noEmit && node scripts/offline.mjs",
     "test": "node --test tests/walk.mjs tests/scenes.mjs",
     "preview": "vite preview"
   },

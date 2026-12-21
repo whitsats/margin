@@ -1,7 +1,16 @@
+import { trailEdges } from '../../core/verge'
+import { GroveShadows } from '../../core/shade'
+import { LeafLayers } from '../../core/leafLayers'
+import { terrainEdge } from '../../core/extent'
 import * as T from 'three'
 import { buildOrganicStonePath, buildRusticFence, type ColliderSet } from '../../core/craft'
+import { createBarkMaterial, createBiomeCanopyMaterial, FoliageCell } from '../../core/foliage'
 import type { Surface } from '../../core/scene'
 import { Batch, clamp, mix, random, smooth, type XYZ } from '../../core/shapes'
+import { groundMaterial } from '../../core/soil'
+import { shadeFoot } from '../../core/stone'
+import { grassClump, meadowTexture } from '../../core/meadow'
+import { RockBatch, stoneMaterial } from '../../core/outcrop'
 import { buildBroadleafTree, buildSpruceTree } from '../../core/trees'
 
 export function pathX(z: number): number {
@@ -20,6 +29,19 @@ export function inObservatory(x: number, z: number): boolean {
 export function pathDistance(x: number, z: number): number {
   if (z < -24.5 || z > 46) return 99
   return Math.abs(x - pathX(z))
+}
+
+// The blanket, cushions and kite reel share a small level spot beside the trail.
+export const picnic = { x: -2, y: 32.05, z: -18 }
+function onBlanket(x: number, z: number, margin: number) {
+  return Math.abs(x - picnic.x) < 1.24 + margin && Math.abs(z - picnic.z) < 1.15 + margin
+}
+
+// The same cool and sunlit patches run through the ground and blade colours.
+function meadowLight(x: number, z: number) {
+  return (
+    0.48 + 0.22 * Math.sin(x * 0.18 + z * 0.14) + 0.15 * Math.cos(z * 0.26) + 0.12 * Math.sin(0.83 * x - 0.94 * z)
+  )
 }
 
 function plateauEnvelope(x: number, z: number): number {
@@ -43,27 +65,45 @@ function rawLand(x: number, z: number): number {
   let ridgeY = base + roll * smooth(1.8, 9.0, pd)
 
   // Flat meadow plateaus around key landmarks.
-  ridgeY = mix(ridgeY, 29.0, smooth(7.8, 4.4, Math.hypot(x - 6.8, z + 3.5)))
+  const cabinPad = smooth(7.8, 4.4, Math.hypot(x - 6.8, z + 3.5))
+  const approach = smooth(13, 3, Math.abs(z + 3.5)) * smooth(5.5, 1.8, pd)
+  ridgeY = mix(ridgeY, 29.0, Math.max(cabinPad, approach))
   ridgeY = mix(ridgeY, 32.2, smooth(8.6, 4.6, Math.hypot(x, z + 24.5)))
   ridgeY = mix(ridgeY, 29.6, smooth(8.5, 4.0, Math.hypot(x + 11.5, z - 4)))
   ridgeY = mix(ridgeY, 32.4, smooth(8.5, 3.8, Math.hypot(x - 17.5, z + 14)))
   // Sweeping west knoll for 3rd highland windmill [-34, -14].
   ridgeY = mix(ridgeY, 34.0, smooth(12.0, 5.2, Math.hypot(x + 34, z + 14)))
+  ridgeY = mix(ridgeY, picnic.y, smooth(5.7, 2.88, Math.hypot(x - picnic.x, z - picnic.z)))
 
   // Natural dramatic alpine cliff drop-off ONLY at the true outer rocky cliff edge (zero invisible walls on green meadow!).
   let cliff = mix(7.0, ridgeY, smooth(0.02, 0.36, env))
 
-  // Carve sheer dramatic cloud-sea cliff directly in front of the cantilevered overlook deck (z < -26.4).
-  const northCliff = smooth(-25.8, -32.2, z) * smooth(15.5, 8.5, Math.abs(x))
+  // The deck projects over a cove that widens towards the cloud sea.
+  const bank = z + 25.6 - 0.012 * x * x + 0.32 * Math.sin(x * 0.45)
+  const northCliff = smooth(0, -11.5, bank) * smooth(34, 13, Math.abs(x))
   cliff = mix(cliff, 11.0, northCliff)
-  return cliff
+  // Keep turf under the backing boards. A 5 cm lip stays below the
+  // threshold for a stair step when running onto the platform.
+  const underDeck = Math.abs(x) <= 5 && z >= -31 && z <= -24
+  return underDeck ? Math.min(cliff, 32.15) : cliff
 }
 
-const edge = 116
+const edge = terrainEdge
 const size = edge * 2 + 1
+// Grade only the ground beneath the benches. Let the meadow resume its
+// original slope outside the footprint, including at the edge of the path.
+export const meadowSeats = [
+  [-4.1, 11.5],
+  [-28.2, -16.5],
+] as const
+const pads = meadowSeats.map(([x, z]) => ({ x, z, height: rawLand(x, z) }))
 const heights = new Float32Array(size * size)
 for (let i = 0; i < size * size; i++) {
-  heights[i] = rawLand((i % size) - edge, Math.floor(i / size) - edge)
+  const x = (i % size) - edge,
+    z = Math.floor(i / size) - edge
+  let height = rawLand(x, z)
+  for (const pad of pads) height = mix(height, pad.height, smooth(3.85, 2.12, Math.hypot(x - pad.x, z - pad.z)))
+  heights[i] = height
 }
 
 export function ground(x: number, z: number): number {
@@ -101,10 +141,15 @@ function makeWindMaterial(clock: { value: number }, flowers = false) {
         `
       #include <begin_vertex>
       vec3 root = instanceMatrix[3].xyz;
-      float phase = dot(root.xz, vec2(.55, .42));
-      float gust = sin(phase - clock * 2.5) + .42 * cos(clock * 3.8 - phase * 2.1);
-      transformed.x += position.y * position.y * gust * ${flowers ? '.1' : '.24'};
-      transformed.z += position.y * .08 * sin(phase - clock * 2.3);
+      float phase = dot(root.xz, vec2(.58,.29)) - clock * 1.37;
+      float gust = sin(phase) + .32 * sin(dot(root.xz, vec2(-.63,1.24)) - clock * 1.81);
+      float bladeHeight = max(position.y, 0.);
+      // Preserve the shared wind direction even when individual tufts are rotated.
+      mat3 axes = mat3(instanceMatrix);
+      vec3 bend = vec3(.28 * gust, -.03 * gust * gust, .11 * sin(phase + .78));
+      bend *= bladeHeight * bladeHeight * length(axes[1]) * ${flowers ? '.65' : '1.'};
+      transformed += (bend * axes) / vec3(dot(axes[0], axes[0]), dot(axes[1], axes[1]), dot(axes[2], axes[2]));
+      ${flowers ? '' : 'vColor.rgb *= 1. + .12 * gust * bladeHeight;'}
     `,
       )
     if (flowers) {
@@ -122,47 +167,31 @@ function makeWindMaterial(clock: { value: number }, flowers = false) {
   return mat
 }
 
-function grassBlades(count: number) {
-  const b = new Batch(),
-    rnd = random(88)
-  for (let i = 0; i < count; i++) {
-    const x = (rnd() - 0.5) * 0.85,
-      z = (rnd() - 0.5) * 0.85
-    const a = rnd() * 6.28,
-      dx = Math.sin(a) * 0.052,
-      dz = Math.cos(a) * 0.052
-    const h = 0.52 + rnd() * 0.58
-    const l: XYZ = [x - dx, -0.1, z - dz],
-      r: XYZ = [x + dx, -0.1, z + dz]
-    const m: XYZ = [x + dx * 1.1, h * 0.56, z + dz],
-      top: XYZ = [x + 0.1 + x * 0.38, h, z + z * 0.38]
-    b.face(0xffffff, l, r, m)
-    b.face(0xffffff, l, m, top)
-    for (let k = 0; k < 6; k++) {
-      const t = [0.38, 0.38, 0.96, 0.38, 0.96, 1.44][k]
-      b.colors.splice(b.colors.length - 18 + k * 3, 3, t, t, 0.82 * t)
-    }
-  }
-  const g = new T.BufferGeometry()
-  g.setAttribute('position', new T.Float32BufferAttribute(b.positions, 3))
-  g.setAttribute('color', new T.Float32BufferAttribute(b.colors, 3))
-  const normals = []
-  for (let i = 0; i < b.colors.length / 3; i++) normals.push(0, 1, 0)
-  g.setAttribute('normal', new T.Float32BufferAttribute(normals, 3))
-  return g
-}
-
 function alpineFlower() {
   const b = new Batch()
-  b.rod(0x4b8744, [0, -0.08, 0], [0.03, 0.72, 0], 0.013, 0.009, 3)
-  for (let i = 0; i < 6; i++) {
-    const a = (i * Math.PI) / 3
-    const center: XYZ = [0.03, 0.72, 0]
-    const l: XYZ = [0.03 + Math.sin(a - 0.44) * 0.15, 0.76, Math.cos(a - 0.44) * 0.15]
-    const r: XYZ = [0.03 + Math.sin(a + 0.44) * 0.15, 0.76, Math.cos(a + 0.44) * 0.15]
-    b.face(0xffffff, center, l, r)
+  b.rod(0x557349, [0, -0.08, 0], [0.03, 0.72, 0], 0.008, 0.005, 3)
+  for (const sign of [-1, 1]) {
+    const root: XYZ = [0.012, 0.28 + sign * 0.07, 0]
+    const tip: XYZ = [sign * 0.16, root[1] + 0.11, 0.045]
+    const fold: XYZ = [sign * 0.092, root[1] + 0.096, 0.018]
+    b.face(0x648545, root, fold, tip)
+    b.face(0x89a855, root, tip, [fold[0], fold[1] - 0.028, fold[2] + 0.031])
   }
-  b.lump(0xffcf40, [0.03, 0.75, 0], [0.06, 0.05, 0.06])
+  const center: XYZ = [0.03, 0.72, 0]
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4
+    const edge = (angle: number, r: number, y: number): XYZ => [
+      0.03 + Math.sin(a + angle) * r,
+      y,
+      Math.cos(a + angle) * r,
+    ]
+    const l = edge(-0.33, 0.078, 0.753)
+    const r = edge(0.33, 0.078, 0.753)
+    const end = edge(0, 0.113, 0.75 + 0.011 * Math.sin(i * 4))
+    b.face(0xffffff, center, l, r)
+    b.face(0xffffff, l, end, r)
+  }
+  b.lump(0xedaf36, [0.03, 0.739, 0], [0.038, 0.028, 0.038])
   const g = new T.BufferGeometry()
   g.setAttribute('position', new T.Float32BufferAttribute(b.positions, 3))
   g.setAttribute('color', new T.Float32BufferAttribute(b.colors, 3))
@@ -177,11 +206,12 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet) {
   const colors: number[] = []
   const rand = random(919)
   const c = new T.Color()
-  const meadow = new T.Color(0x63a64b)
-  const sunMeadow = new T.Color(0xa6ca54)
-  const dirt = new T.Color(0xd7be8a)
+  const meadow = new T.Color(0x568562)
+  const sunMeadow = new T.Color(0xb4be6c)
+  const dirt = new T.Color(0xc9b493)
   const cliff = new T.Color(0x767c80)
 
+  const mask = new Float32Array(pos.count * 3)
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i)
     const z = pos.getZ(i)
@@ -189,13 +219,11 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet) {
     pos.setY(i, y)
     const steep = Math.hypot(ground(x + 0.5, z) - ground(x - 0.5, z), ground(x, z + 0.5) - ground(x, z - 0.5))
     const pd = pathDistance(x, z)
-    c.copy(meadow).lerp(
-      sunMeadow,
-      clamp(0.45 + 0.28 * Math.sin(x * 0.18 + z * 0.14) + 0.16 * Math.cos(z * 0.26) + rand() * 0.16),
-    )
-    c.lerp(dirt, (1 - smooth(1.1, 2.5, pd)) * 0.85)
+    c.copy(meadow).lerp(sunMeadow, clamp(meadowLight(x, z) + rand() * 0.13))
+    c.lerp(dirt, (1 - smooth(0.98, 2.34, pd + Math.sin(z * 1.42) * 0.14)) * 0.85)
     c.lerp(cliff, smooth(0.62, 1.25, steep) * 0.94)
     c.multiplyScalar(0.92 + rand() * 0.15)
+    mask.set([smooth(2.29, 0.92, pd), smooth(0.62, 1.25, steep), 0], 3 * i)
     colors.push(c.r, c.g, c.b)
   }
 
@@ -210,14 +238,20 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet) {
   }
   g.setIndex(visible)
   g.computeVertexNormals()
-  const terrain = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, flatShading: true }))
+  const terrain = new T.Mesh(g, groundMaterial(g, 'highland', mask))
+  shadeFoot(g, -11.5, 4, 5.6, 0.6)
+  shadeFoot(g, 17.5, -14, 5.2, 0.6)
+  shadeFoot(g, -34, -14, 5.2, 0.6)
+  shadeFoot(g, picnic.x, picnic.z, 2.2, 0.32)
+  terrain.name = 'highland-terrain'
   terrain.receiveShadow = true
   scene.add(terrain)
 
-  // Hand-laid 8-corner chipped organic flagstones winding all the way across the ridge!
+  // Beveled mineral-washed worn flagstones winding across the sunlit highland ridge!
   buildOrganicStonePath(scene, {
     zStart: 42.5,
     zEnd: -24.2,
+    worn: true,
     pathX,
     ground,
     palette: [0xc9beab, 0xbab19f, 0xd4c9b6, 0xaba496, 0xc3b7a0, 0xd8cdb8],
@@ -226,7 +260,7 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet) {
   })
 
   // Weathered alpine wooden pasture fence flanking only the sheer cliff overlooks beside the north deck.
-  const fenceBatch = new Batch()
+  const fenceBatch = new Batch(true)
   buildRusticFence(
     fenceBatch,
     colliders,
@@ -251,11 +285,13 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet) {
   )
   fenceBatch.build(scene, true)
 
-  // Lush wind-sculpted alpine trees (multi-cluster broadleaves & radial-bough pines from trees.ts!).
-  const cells = new Map<number, Batch>()
+  // Lush wind-sculpted alpine trees with alpha leaf-atlas canopies & smooth-normal rooted trunks!
+  const layered = new LeafLayers()
+  const shade = new GroveShadows(ground)
+  const cells = new Map<number, FoliageCell>()
   const cluster = (x: number, z: number) => {
     const key = Math.floor(x / 36) * 100 + Math.floor(z / 36)
-    if (!cells.has(key)) cells.set(key, new Batch())
+    if (!cells.has(key)) cells.set(key, new FoliageCell(key, layered, shade))
     return cells.get(key)!
   }
 
@@ -278,6 +314,7 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet) {
   for (const [tx, tz, h, kind] of heroTrees) {
     const ty = ground(tx, tz)
     if (ty < 21) continue
+    shadeFoot(g, tx, tz, 0.4 * h)
     colliders.circle(tx, tz, 0.36 + h * 0.032)
     const b = cluster(tx, tz)
     if (kind === 'broad') buildBroadleafTree(b, tx, ty, tz, h, rand, { detailed: true, windLeanX: 0.07 })
@@ -292,77 +329,142 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet) {
     const z = (rand() - 0.5) * 105 + 4
     const y = ground(x, z)
     if (y < 21.5 || pathDistance(x, z) < 5.5 || onOverlook(x, z)) continue
-    if (Math.hypot(x + 11.5, z - 4) < 7.5 || Math.hypot(x - 17.5, z + 14) < 7.5 || Math.hypot(x + 34, z + 14) < 7.5) continue
+    if (
+      Math.hypot(x + 11.5, z - 4) < 7.5 ||
+      Math.hypot(x - 17.5, z + 14) < 7.5 ||
+      Math.hypot(x + 34, z + 14) < 7.5
+    )
+      continue
     if (x > 1.5 && x < 12.5 && z > -9 && z < 2) continue
     if (Math.abs(x) < 12 && z < -20) continue
     const close = Math.hypot(x, z) < 38
+    shadeFoot(g, x, z, 2.8)
     colliders.circle(x, z, 0.45)
     const b = cluster(x, z)
-    if (rand() < 0.52) buildBroadleafTree(b, x, y, z, 4.8 + rand() * 3.4, rand, { detailed: close, windLeanX: 0.07 })
+    if (rand() < 0.52)
+      buildBroadleafTree(b, x, y, z, 4.8 + rand() * 3.4, rand, { detailed: close, windLeanX: 0.07 })
     else buildSpruceTree(b, x, y, z, 5.2 + rand() * 3.8, rand, false, close)
   }
 
+  const rocks = new RockBatch()
   for (let i = 0; i < 290; i++) {
     const x = (rand() - 0.5) * 106
     const z = (rand() - 0.5) * 112 + 4
     const y = ground(x, z)
     if (y < 20.5 || pathDistance(x, z) < 2.6 || onOverlook(x, z)) continue
-    if (Math.hypot(x + 11.5, z - 4) < 5.2 || Math.hypot(x - 17.5, z + 14) < 5.0 || Math.hypot(x + 34, z + 14) < 5.0) continue
+    if (onBlanket(x, z, 1.18)) continue
+    if (
+      Math.hypot(x + 11.5, z - 4) < 5.2 ||
+      Math.hypot(x - 17.5, z + 14) < 5.0 ||
+      Math.hypot(x + 34, z + 14) < 5.0
+    )
+      continue
     if (x > 2.5 && x < 11.5 && z > -8 && z < 1) continue
     const s = 0.34 + rand() * 0.9
+    shadeFoot(g, x, z, 0.8 + s)
     const b = cluster(x, z)
     const isShrub = rand() < 0.56
     for (let j = 0; j < 3; j++) {
       const a = s * (0.48 + j * 0.24)
-      b.lump(
-        isShrub ? shrubCols[Math.floor(rand() * shrubCols.length)] : rockCols[Math.floor(rand() * rockCols.length)],
-        [x + (rand() - 0.5) * s * 0.7, y + a * 0.16, z + (rand() - 0.5) * s * 0.7],
-        [a, a * (isShrub ? 0.78 : 0.58), a * 0.9],
-        [0.08, rand() * 6, 0.1],
-        j % 2,
-        0.34,
-      )
+      const palette = isShrub ? shrubCols : rockCols
+      const shade = palette[Math.floor(rand() * palette.length)]
+      const u = x + (rand() - 0.5) * s * 0.7,
+        v = z + (rand() - 0.5) * s * 0.7
+      const angle = rand() * 6,
+        base = ground(u, v)
+      if (isShrub) {
+        b.shrub(shade, [u, base, v], a, angle, Math.hypot(x, z) < 42)
+      } else {
+        rocks.stone(shade, [u, base + 0.07 * a, v], [a, 0.61 * a, 0.87 * a], [0.08, angle, 0.14])
+      }
     }
     if (!isShrub && s > 0.78) colliders.circle(x, z, s * 0.65)
   }
 
-  const mat = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true })
-  for (const batch of cells.values()) batch.build(scene, true, mat)
+  const clock = { value: 0 }
+  rocks.build(scene, true, stoneMaterial())
+  const canopyMat = createBiomeCanopyMaterial(clock, 'temperate')
+  const mat = createBarkMaterial()
+  shade.mount(scene, 'grove-shadows')
+  layered.mount(scene, clock)
+  for (const batch of cells.values()) batch.finish(scene, mat, canopyMat)
 
   // Expansive wind-swept alpine grass & 5-color wildflower clusters across the entire 120m meadow!
-  const clock = { value: 0 }
+  trailEdges(scene, 'highland', clock, {
+    ground,
+    paths: [[pathX, -24.15, 42]],
+    patches: [
+      [-6.7, 9.2, 2.8],
+      [-5.3, 7.5, 2.1],
+      [-14, 17.15, 2.7],
+      [-3.8, -19.8, 1.86],
+      [3, -14, 1.74],
+    ],
+    clear: (x, z) =>
+      !onOverlook(x, z) &&
+      !onBlanket(x, z, 0.33) &&
+      !inObservatory(x, z) &&
+      pathDistance(x, z) > 0.63 &&
+      pads.every((p) => Math.hypot(x - p.x, z - p.z) > 1.31),
+  })
   const grassMat = makeWindMaterial(clock, false)
   const flowerMat = makeWindMaterial(clock, true)
-  const blade = grassBlades(6)
-  const tuft = grassBlades(2)
+  grassMat.map = meadowTexture()
+  grassMat.alphaToCoverage = true
+  grassMat.alphaTest = 0.32
+  const blade = grassClump(true, 0.7)
+  const tuft = grassClump(false)
   const blossom = alpineFlower()
-  const grassPalette = [0x82be4e, 0x99cd56, 0xb7d962, 0x6eaf49, 0xa8d45a]
-  const flowerPalette = [0xffffff, 0x9ad8ff, 0xffe054, 0xd2c4ff, 0xfff8dc]
+  const grassShade = new T.Color(0x578861)
+  const grassSun = new T.Color(0xc5ce71)
+  const flowerPalette = [0xfffaf1, 0xb7ceef, 0xffdc73, 0xd7c7ef, 0xfff7d9]
   const dummy = new T.Object3D()
   const col = new T.Color()
+  const up = new T.Vector3(0, 1, 0),
+    slopeNormal = new T.Vector3()
 
   const grassGroups: T.InstancedMesh[] = []
   for (let gx = -3; gx <= 3; gx++) {
     for (let gz = -3; gz <= 3; gz++) {
       const x0 = gx * 18
       const z0 = gz * 18 + 4
-      const mesh = new T.InstancedMesh(blade, grassMat, Math.abs(gx) <= 1 && Math.abs(gz) <= 1 ? 1250 : 780)
+      const baseCount = Math.abs(gx) <= 1 && Math.abs(gz) <= 1 ? 1250 : 780
+      // Short, close turf at pillow height uses the existing picnic cell and LOD.
+      const detail = gx === 0 && gz === -1 ? 670 : 0
+      const mesh = new T.InstancedMesh(blade, grassMat, baseCount + detail)
       let count = 0
       for (let k = 0; k < mesh.count; k++) {
-        const x = x0 + (rand() - 0.5) * 18
-        const z = z0 + (rand() - 0.5) * 18
+        const fine = k >= baseCount
+        const x = fine ? picnic.x + (rand() - 0.5) * 7 : x0 + (rand() - 0.5) * 18
+        const z = fine ? picnic.z - 1.2 + (rand() - 0.5) * 8 : z0 + (rand() - 0.5) * 18
         const y = ground(x, z)
-        const steep = Math.hypot(ground(x + 0.5, z) - ground(x - 0.5, z), ground(x, z + 0.5) - ground(x, z - 0.5))
-        if (y < 20 || steep > 0.85 || pathDistance(x, z) < 1.85 || onOverlook(x, z)) continue
+        const dx = ground(x + 0.5, z) - ground(x - 0.5, z)
+        const dz = ground(x, z + 0.5) - ground(x, z - 0.5)
+        const pd = pathDistance(x, z)
+        if (y < 20 || Math.hypot(dx, dz) > 0.85 || pd < 1.48 || onOverlook(x, z)) continue
+        if (onBlanket(x, z, fine ? 0.19 : 0.35)) continue
         if (x > 3.6 && x < 10.2 && z > -6.8 && z < -0.2) continue
-        if (Math.hypot(x + 11.5, z - 4) < 3.6 || Math.hypot(x - 17.5, z + 14) < 3.4 || Math.hypot(x + 34, z + 14) < 3.4) continue
-        const h = 0.2 + rand() * 0.34
-        dummy.position.set(x, y - 0.02, z)
-        dummy.rotation.set(0, rand() * Math.PI * 2, 0)
-        dummy.scale.set(0.68, h, 0.68)
+        if (
+          Math.hypot(x + 11.5, z - 4) < 3.6 ||
+          Math.hypot(x - 17.5, z + 14) < 3.4 ||
+          Math.hypot(x + 34, z + 14) < 3.4
+        )
+          continue
+        const patch = 0.5 + 0.29 * Math.sin(x * 1.56 + z * 0.85) + 0.21 * Math.cos(2.1 * z - x * 0.72)
+        const verge = smooth(1.31, 2.48, pd + 0.19 * Math.sin(4.3 * z + x))
+        const nearPicnic = smooth(5.5, 2.5, Math.hypot(x - picnic.x, z - picnic.z))
+        const length = fine ? 0.1 + 0.1 * rand() + 0.09 * patch : 0.24 + 0.18 * rand() + 0.13 * patch
+        let h = length * (0.33 + 0.67 * verge) * (1 - 0.13 * nearPicnic)
+        for (const pad of pads) h *= mix(0.105, 1, smooth(1.02, 1.52, Math.hypot(x - pad.x, z - pad.z)))
+        dummy.position.set(x, y - 0.008, z)
+        dummy.quaternion.setFromUnitVectors(up, slopeNormal.set(-dx, 1, -dz).normalize())
+        dummy.rotateY(rand() * Math.PI * 2)
+        const width = (fine ? 0.4 : 0.64) * (0.81 + 0.36 * rand())
+        dummy.scale.set(width, h, width)
         dummy.updateMatrix()
         mesh.setMatrixAt(count, dummy.matrix)
-        mesh.setColorAt(count++, col.set(grassPalette[Math.floor(rand() * grassPalette.length)]))
+        const tint = clamp(meadowLight(x, z) + 0.21 * patch + (rand() - 0.5) * 0.43)
+        mesh.setColorAt(count++, col.copy(grassShade).lerp(grassSun, tint))
       }
       mesh.count = count
       if (!count) continue
@@ -373,8 +475,35 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet) {
     }
   }
 
-  const flowerMesh = new T.InstancedMesh(blossom, flowerMat, 1400)
+  // Low groups of daisies around the blanket. Keep the axis
+  // between the pillow, the reel and the mountain skyline clear.
+  const pockets = [
+    [-1.82, -19.83, 0.23, 0],
+    [-2.49, -20.25, 0.24, 2],
+    [-4.27, -19.84, 0.4, 0],
+    [-4.55, -19.1, 0.32, 1],
+    [-3.53, -21.37, 0.42, 3],
+    [-1.87, -21.65, 0.29, 4],
+    [2.38, -21.71, 0.35, 0],
+    [-3.91, -16.45, 0.34, 2],
+    [-4.15, -17.05, 0.42, 4],
+  ]
+  const flowerMesh = new T.InstancedMesh(blossom, flowerMat, 1400 + pockets.length * 7)
   let fCount = 0
+  for (const [cx, cz, height, color] of pockets) {
+    for (let i = 0; i < 7; i++) {
+      const angle = i * 2.4 + rand() * 0.8
+      const x = cx + Math.cos(angle) * i * 0.052,
+        z = cz + Math.sin(angle) * i * 0.048
+      if (pathDistance(x, z) < 1.53 || onBlanket(x, z, 0.28)) continue
+      dummy.position.set(x, ground(x, z), z)
+      dummy.rotation.set((rand() - 0.5) * 0.82, angle, (rand() - 0.5) * 0.68)
+      dummy.scale.setScalar(height * (0.71 + rand() * 0.36))
+      dummy.updateMatrix()
+      flowerMesh.setMatrixAt(fCount, dummy.matrix)
+      flowerMesh.setColorAt(fCount++, col.set(flowerPalette[i === 3 ? 4 : color]))
+    }
+  }
   for (let i = 0; i < 1400; i++) {
     const nearPath = i < 480
     const z = nearPath ? -22 + rand() * 62 : (rand() - 0.5) * 98 + 4
@@ -382,8 +511,14 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet) {
     const y = ground(x, z)
     const steep = Math.hypot(ground(x + 0.5, z) - ground(x - 0.5, z), ground(x, z + 0.5) - ground(x, z - 0.5))
     if (y < 21 || steep > 0.78 || pathDistance(x, z) < 1.9 || onOverlook(x, z)) continue
+    if (Math.hypot(x - picnic.x, z - picnic.z) < 4.5) continue
     if (x > 3.6 && x < 10.2 && z > -6.8 && z < -0.2) continue
-    if (Math.hypot(x + 11.5, z - 4) < 3.8 || Math.hypot(x - 17.5, z + 14) < 3.5 || Math.hypot(x + 34, z + 14) < 3.5) continue
+    if (
+      Math.hypot(x + 11.5, z - 4) < 3.8 ||
+      Math.hypot(x - 17.5, z + 14) < 3.5 ||
+      Math.hypot(x + 34, z + 14) < 3.5
+    )
+      continue
     dummy.position.set(x, y, z)
     dummy.rotation.set((rand() - 0.5) * 0.28, rand() * 6.28, (rand() - 0.5) * 0.28)
     dummy.scale.setScalar(0.42 + rand() * 0.42)

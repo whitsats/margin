@@ -1,11 +1,18 @@
+import { trailEdges } from '../../core/verge'
+import { GroveShadows } from '../../core/shade'
+import { LeafLayers } from '../../core/leafLayers'
 import * as T from 'three'
+import { createBarkMaterial, createBiomeCanopyMaterial, FoliageCell } from '../../core/foliage'
 import { Batch, random, type XYZ } from '../../core/shapes'
 import { buildBroadleafTree, buildCypressTree } from '../../core/trees'
 import { clearing, ground, shore, trailDistance, deck, pathX } from './terrain'
 import type { Obstacle } from './landmarks'
+import { RockBatch } from '../../core/outcrop'
+import { shadeFoot } from '../../core/stone'
+import { grassClump, meadowTexture } from '../../core/meadow'
 
 const leaves = [0x377756, 0x40844e, 0x689442, 0x96af40, 0xb6be4c]
-const grassColors = [0xabc952, 0xc3d45c, 0xd7d974, 0x8db945, 0x92c056, 0x71a34a]
+const grassColors = [0xa9c361, 0xb7cd6f, 0xc5cc7c, 0x8fb35b, 0x8bb365, 0x76a355]
 const rockColors = [0x867a6e, 0x76685e, 0xa49982, 0x655f5d, 0x978c79]
 
 function windy(clock: { value: number }, flowers = false) {
@@ -21,14 +28,16 @@ function windy(clock: { value: number }, flowers = false) {
       vec3 root=instanceMatrix[3].xyz;
       float phase=dot(root.xz,vec2(.7,.52));
       float breeze=sin(phase-clock*1.9)+.39*cos(clock*3.-phase*2.6);
-      transformed.x+=position.y*position.y*breeze*${flowers ? '.085' : '.19'};
-      transformed.z+=position.y*.062*sin(phase-clock*1.8);
+      // Undo the random rotation of each clump so gusts sweep the hillside together.
+      vec2 flow=vec2(breeze, .44*sin(phase*.78-clock*1.47));
+      vec2 sway=vec2(dot(flow,normalize(instanceMatrix[0].xz)),dot(flow,normalize(instanceMatrix[2].xz)));
+      transformed.xz+=sway*position.y*position.y*${flowers ? '.088' : '.115'};
     `,
       )
     if (flowers)
       shader.vertexShader = shader.vertexShader.replace(
         '#include <color_vertex>',
-        '#include <color_vertex>\n if (color.b < .999) vColor.xyz=color;',
+        '#include <color_vertex>\n if (color.b < .38) vColor.xyz=color;',
       )
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <normal_fragment_begin>',
@@ -39,77 +48,83 @@ function windy(clock: { value: number }, flowers = false) {
   return mat
 }
 
-function blades(count: number) {
-  const b = new Batch(),
-    rnd = random(1)
-  for (let i = 0; i < count; i++) {
-    const x = (rnd() - 0.5) * 0.86,
-      z = (rnd() - 0.5) * 0.86
-    const a = rnd() * 6.28,
-      dx = Math.sin(a) * 0.055,
-      dz = Math.cos(a) * 0.055
-    const h = 0.53 + rnd() * 0.62
-    const l: XYZ = [x - dx, -0.12, z - dz],
-      r: XYZ = [x + dx, -0.12, z + dz]
-    const m: XYZ = [x + dx * 1.1, h * 0.57, z + dz],
-      top: XYZ = [x + 0.08 + x * 0.42, h, z + z * 0.41]
-    b.face(0xffffff, l, r, m)
-    b.face(0xffffff, l, m, top)
-    for (let k = 0; k < 6; k++) {
-      const t = [0.35, 0.34, 0.96, 0.35, 0.96, 1.47][k]
-      b.colors.splice(b.colors.length - 18 + k * 3, 3, t, t, 0.76 * t)
-    }
-  }
-  const g = new T.BufferGeometry()
-  g.setAttribute('position', new T.Float32BufferAttribute(b.positions, 3))
-  g.setAttribute('color', new T.Float32BufferAttribute(b.colors, 3))
-  const normals = []
-  for (let i = 0; i < b.colors.length / 3; i++) normals.push(0, 1, 0)
-  g.setAttribute('normal', new T.Float32BufferAttribute(normals, 3))
-  return g
-}
 function flower(distant = false) {
   const b = new Batch()
+  const center: XYZ = [0.038, 0.831, -0.014]
   if (!distant) {
-    b.rod(0x528039, [0, -0.09, 0], [0.04, 0.84, -0.02], 0.014, 0.009, 3)
-    b.face(0x699632, [0, 0.16, 0], [0.22, 0.46, 0.06], [0.04, 0.33, -0.04])
-    b.face(0x88a534, [0, 0.29, 0], [-0.18, 0.49, -0.09], [0.04, 0.42, -0.02])
-  } else b.face(0x528039, [-0.04, -0.09, 0], [0.02, -0.09, 0], [0.04, 0.84, 0])
-  for (let i = 0; i < 6; i++) {
-    const a = (i * Math.PI) / 3
-    const p = (k: number, r: number, y: number): XYZ => [
-      0.04 + r * Math.sin(k),
-      y + 0.09 * Math.cos(k),
-      -0.02 + r * Math.cos(k),
+    b.rod(0x568439, [0, -0.08, 0], center, 0.009, 0.005, 4)
+    for (const [angle, h] of [
+      [2, 0.19],
+      [-1, 0.36],
+      [-2.9, 0.51],
+    ]) {
+      const sin = Math.sin(angle),
+        cos = Math.cos(angle)
+      const stem: XYZ = [(center[0] * h) / 0.831, h, (center[2] * h) / 0.831]
+      const right: XYZ = [stem[0] + sin * 0.083 + cos * 0.037, h + 0.085, stem[2] + cos * 0.083 - sin * 0.037]
+      const left: XYZ = [right[0] - cos * 0.074, right[1] + 0.012, right[2] + sin * 0.074]
+      const tip: XYZ = [stem[0] + sin * 0.19, h + 0.147, stem[2] + cos * 0.19]
+      b.face(0x6d9b43, stem, left, right)
+      b.face(0x89a751, right, left, tip)
+    }
+  } else b.face(0x528039, [-0.022, -0.09, 0], [0.022, -0.09, 0], center)
+  // Seven spoon-shaped petals, slightly cupped and tilted as a single bloom.
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * 2 * Math.PI
+    const r = 0.143 + 0.015 * Math.sin(4 * a)
+    const p = (d: number, w: number, h: number): XYZ => [
+      center[0] + r * (d * Math.sin(a) + w * Math.cos(a)),
+      center[1] + h + d * 0.029 * Math.sin(a + 1.2),
+      center[2] + r * (d * Math.cos(a) - w * Math.sin(a)),
     ]
-    const center: XYZ = [0.04, 0.82, -0.02]
-    const l = p(a - 0.45, 0.16, 0.84),
-      r = p(a + 0.45, 0.16, 0.84)
-    b.face(0xffffff, center, l, r)
-    if (!distant) b.face(0xffffff, l, p(a, 0.195, 0.87), r)
+    if (distant) {
+      b.face(0xffffff, center, p(0.9, -0.38, 0.033), p(0.9, 0.38, 0.033))
+      continue
+    }
+    const root = p(0.12, 0, -0.009)
+    const edge = [
+      p(0.61, -0.246, 0.017),
+      p(0.91, -0.215, 0.034),
+      p(1, 0, 0.038),
+      p(0.91, 0.215, 0.034),
+      p(0.61, 0.246, 0.017),
+    ]
+    const fold = p(0.62, 0, 0.007)
+    b.face(0xe1d7c6, root, edge[0], fold)
+    b.face(0xe1d7c6, root, fold, edge[4])
+    for (let j = 0; j < 4; j++) b.face(0xfffdf6, fold, edge[j], edge[j + 1])
   }
-  if (!distant) b.lump(0xffbd29, [0.04, 0.85, -0.02], [0.067, 0.059, 0.069])
+  if (!distant) b.lump(0xffb933, [center[0], center[1] + 0.01, center[2]], [0.045, 0.028, 0.045])
   const g = new T.BufferGeometry()
   g.setAttribute('position', new T.Float32BufferAttribute(b.positions, 3))
   g.setAttribute('color', new T.Float32BufferAttribute(b.colors, 3))
   g.computeVertexNormals()
   return g
 }
-export function plant(scene: T.Scene, blocks: Obstacle[]) {
+export function plant(scene: T.Scene, blocks: Obstacle[], land: T.PlaneGeometry, stone: T.Material) {
   const rnd = random(245)
   const treeRnd = random(2450)
-  const cells = new Map<number, Batch>()
+  const layered = new LeafLayers()
+  const shade = new GroveShadows(ground)
+  const treeCells = new Map<number, FoliageCell>()
+  const cells = new Map<number, RockBatch>()
   const cellKey = (x: number, z: number, size: number) => Math.floor(x / size) * 100 + Math.floor(z / size)
+  const treeCluster = (x: number, z: number) => {
+    const key = cellKey(x, z, 36)
+    if (!treeCells.has(key)) treeCells.set(key, new FoliageCell(key, layered, shade))
+    return treeCells.get(key)!
+  }
   const cluster = (x: number, z: number) => {
     const key = cellKey(x, z, 36)
-    if (!cells.has(key)) cells.set(key, new Batch())
+    if (!cells.has(key)) cells.set(key, new RockBatch())
     return cells.get(key)!
   }
   const pick = (a: number[]) => a[Math.floor(rnd() * a.length)]
   const tree = (x: number, z: number, h: number, narrow: boolean, detailed = false) => {
     const y = ground(x, z)
     if (y < 1.9) return
-    const b = cluster(x, z)
+    const b = treeCluster(x, z)
+    shadeFoot(land, x, z, h * 0.31, 0.53)
     blocks.push([x, z, 0.32 + h * 0.044])
     if (narrow) {
       buildCypressTree(b, x, y, z, h, treeRnd, detailed)
@@ -165,15 +180,21 @@ export function plant(scene: T.Scene, blocks: Obstacle[]) {
     if (d > 4.25 || d < -8 || deck(x, z) || trailDistance(x, z) < 2.3) continue
     const y = ground(x, z),
       s = 0.59 + rnd() ** 2 * 3.5
-    const h = d < 0 ? s * 0.63 : s * 1.23
-    cluster(x, z).lump(
-      pick(rockColors),
-      [x, Math.max(-1, y - 0.57 * h), z],
-      [s, h, s * 0.9],
-      [0.15, rnd() * 6, 0.19],
-      1,
-      0.45,
-    )
+    const h = d < 0 ? s * 0.58 : y > 5 ? s * 0.53 : s * 0.89
+    const shade = pick(rockColors),
+      turn = rnd() * 6
+    // Leave the vertical west wall clear of isolated protruding rocks.
+    if (x < 0 && y > 2.4 && y < 22 && d < 4.2) continue
+    const b = cluster(x, z)
+    b.stone(shade, [x, Math.max(-1, y - 0.6 * h), z], [s, h, s * 0.86], [0.08, turn, 0.09])
+    if (x < 0 && s > 1.55 && y < 2.5) {
+      b.stone(
+        0x6f7473,
+        [x + s * 0.32, -0.16, z - s * 0.61],
+        [s * 0.6, h * 0.47, s * 0.51],
+        [0.09, turn - 0.3, 0.17],
+      )
+    }
   }
   for (let i = 0; i < 730; i++) {
     const x = rnd() * 114 - 43,
@@ -182,30 +203,58 @@ export function plant(scene: T.Scene, blocks: Obstacle[]) {
     if (d < 1.9 || clearing(x, z) < 0 || shore(x, z) < 3 || deck(x, z)) continue
     const y = ground(x, z),
       s = 0.17 + rnd() ** 2 * (d > 4 ? 1.4 : 0.54)
-    const b = cluster(x, z)
     const shrub = rnd() < 0.59
     if (s > 0.77) blocks.push([x, z, s * 0.76])
+    shadeFoot(land, x, z, s * 1.7 + 0.36, shrub ? 0.36 : 0.58)
     for (let j = 0; j < 3; j++) {
       const a = s * (0.5 + j * 0.25)
-      b.lump(
-        shrub ? pick(leaves) : pick(rockColors),
-        [x + rnd() * s - 0.5 * s, y + a * 0.13, z + rnd() * s - 0.5 * s],
-        [a, a * (shrub ? 0.89 : 0.63), a],
-        [0.12, rnd() * 6, 0.2],
-        j % 2,
-        0.44,
-      )
+      const shade = shrub ? pick(leaves) : pick(rockColors)
+      const u = x + (rnd() - 0.5) * s,
+        v = z + (rnd() - 0.5) * s,
+        turn = rnd() * 6
+      const base = ground(u, v)
+      if (Math.abs(base - y) > 1.1) continue
+      if (!shrub) {
+        cluster(x, z).stone(shade, [u, base + 0.06 * a, v], [a, a * 0.6, a * 0.83], [0.08, turn, 0.16])
+      } else {
+        treeCluster(u, v).shrub(shade, [u, base, v], a, turn, s > 0.5)
+      }
     }
   }
-  const bark = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true })
-  for (const batch of cells.values()) batch.build(scene, true, bark)
+  // Wind-swept oak rooted in the crest of the sea arch.
+  buildBroadleafTree(treeCluster(-56.6, 11), -56.6, 13.22, 11, 4.5, random(942), {
+    detailed: true,
+    windLeanX: 0.18,
+  })
   const clock = { value: 0 },
-    grassMat = windy(clock),
+    canopyMat = createBiomeCanopyMaterial(clock, 'temperate'),
+    treeBark = createBarkMaterial()
+  shade.mount(scene, 'grove-shadows')
+  layered.mount(scene, clock)
+  for (const batch of treeCells.values()) batch.finish(scene, treeBark, canopyMat)
+  for (const batch of cells.values()) batch.build(scene, true, stone)
+  trailEdges(scene, 'island', clock, {
+    ground,
+    paths: [[pathX, -31, 28.8]],
+    patches: [
+      [-20, 9, 2.76],
+      [-22, 14, 2.1],
+      [-33, 22, 2.45],
+      [-13, -4, 2.5],
+      [-37, 28, 1.8],
+    ],
+    clear: (x, z) =>
+      !deck(x, z) && shore(x, z) > 2.6 && !(x > -16.1 && x < -3 && z > -3 && z < 11) && trailDistance(x, z) > 0.62,
+  })
+  const grassMat = windy(clock),
     flowerMat = windy(clock, true)
   const dummy = new T.Object3D(),
     color = new T.Color()
-  const blade = blades(7),
-    tuft = blades(2)
+  grassMat.map = meadowTexture()
+  grassMat.alphaTest = 0.31
+  grassMat.alphaToCoverage = true
+  const blade = grassClump(true),
+    tuft = grassClump(false)
   const groups: T.InstancedMesh[] = [],
     flowers: T.InstancedMesh[] = []
   for (let i = 0; i < 7; i++)
@@ -225,7 +274,8 @@ export function plant(scene: T.Scene, blocks: Obstacle[]) {
         const h = (0.14 + rnd() * 0.31) * (0.94 + 0.23 * Math.sin(x * 0.8 + z * 0.47)) * (patch < 0 ? 0.62 : 1)
         dummy.position.set(x, y - 0.025, z)
         dummy.rotation.y = rnd() * Math.PI * 2
-        dummy.scale.set(0.68, h, 0.68)
+        const edge = T.MathUtils.smoothstep(trailDistance(x, z), 1.4, 2.36)
+        dummy.scale.set(0.48 + 0.2 * edge, h * (0.45 + 0.55 * edge), 0.48 + 0.2 * edge)
         dummy.updateMatrix()
         mesh.setMatrixAt(count, dummy.matrix)
         mesh.setColorAt(count++, color.set(pick(grassColors)))
@@ -282,18 +332,19 @@ export function plant(scene: T.Scene, blocks: Obstacle[]) {
     scene.add(meadow)
   }
   return {
+    canopyMat,
     extras: [blade, tuft, full, simple],
     update(t: number, eye: T.Vector3) {
       clock.value = t
       for (const group of groups) {
         const dist = group.boundingSphere!.center.distanceTo(eye)
         group.visible = dist < 56
-        group.geometry = dist < 27 ? blade : tuft
+        group.geometry = dist < 23 ? blade : tuft
       }
       for (const group of flowers) {
         const dist = group.boundingSphere!.center.distanceTo(eye)
         group.visible = dist < 65
-        group.geometry = dist < 23 ? full : simple
+        group.geometry = dist < 18 ? full : simple
       }
     },
   }
