@@ -98,10 +98,10 @@ export function waveGrid() {
 // Wave number in rad/m, amplitude in m. The hulls sample the same swell
 // as the vertex shader. Short ripples affect light, not the passengers.
 const swell = [
-  [0.51, 0.146, 0.067],
-  [0.39, -0.55, 0.034],
-  [0.92, 0.063, 0.022],
-  [0.81, 0.72, 0.013],
+  [0.42, 0.24, 0.048],
+  [-0.26, 0.52, 0.036],
+  [0.62, -0.48, 0.025],
+  [-0.56, -0.66, 0.017],
 ].map(([x, z, a]) => ({ x, z, a, speed: 0.82 * Math.sqrt(9.81 * Math.hypot(x, z)) }))
 
 export function seaLevel(x: number, z: number, t: number) {
@@ -140,6 +140,32 @@ float noiseAt(vec2 p){
   return texture2D(tex,(floor(p)+f*f*(3.-2.*f)+.5)/256.).r;
 }
 
+// Smooth quintic 2D value noise with analytical gradient so specular facets
+// stay free of lattice seams and long directional striping.
+vec3 noiseGrad(vec2 p){
+  vec2 i=floor(p);
+  vec2 f=fract(p);
+  vec2 u=f*f*f*(f*(f*6.-15.)+10.);
+  vec2 du=30.*f*f*(f*(f-2.)+1.);
+  float a=texture2D(tex,(i+vec2(.5,.5))/256.).r;
+  float b=texture2D(tex,(i+vec2(1.5,.5))/256.).r;
+  float c=texture2D(tex,(i+vec2(.5,1.5))/256.).r;
+  float d=texture2D(tex,(i+vec2(1.5,1.5))/256.).r;
+  float k1=b-a,k2=c-a,k3=a-b-c+d;
+  return vec3(du.x*(k1+k3*u.y),du.y*(k2+k3*u.x),a+k1*u.x+k2*u.y+k3*u.x*u.y-.5);
+}
+
+// Rotated, counter-drifting 2D wave-chop octave with footprint anti-aliasing.
+vec3 chopBand(vec2 p,vec2 dir,float scale,float speed,float slopeAmp,float span){
+  float energy=1.-smoothstep(.55,2.85,span*scale*2.2);
+  if(energy<=.001) return vec3(0.);
+  vec2 q=vec2(dir.x*p.x+dir.y*p.y,-dir.y*p.x+dir.x*p.y)*scale-vec2(time*speed,0.);
+  vec3 g=noiseGrad(q);
+  vec2 grad=vec2(dir.x*g.x-dir.y*g.y,dir.y*g.x+dir.x*g.y);
+  float amp=slopeAmp*energy;
+  return vec3(grad*amp,g.z*(amp/scale));
+}
+
 // Slopes from four crossing wave trains per band. Fade subpixel frequencies
 // independently to keep a distant surface steady when turning or zooming.
 vec3 ripples(vec2 p, vec4 kx, vec4 kz, vec4 omega, vec4 amp, float footprint){
@@ -163,18 +189,26 @@ void main(){
   float spanPixel=min(footprint,.39*footprint+1.5*dist/1000.);
   float day=1.-night;
 
-  // Wave fronts bend and split on the backs of the larger swells.
-  vec2 q=p+slope*2.3+vec2(.36,-.23)*sin(dot(p,vec2(.41,-.65))-time*.83);
-  vec3 mids=ripples(q,vec4(2.86,3.9,5.02,-2.94),vec4(.81,-2.55,-.46,5.95),
-    vec4(4.52,5.67,5.92,6.95),vec4(.015,.0082,.007,.0054),spanPixel);
-  vec2 bend=.082*vec2(sin(3.59*p.y+2.4*p.x-4.2*time),sin(2.52*p.y-3.03*p.x-3.7*time));
-  vec3 small=ripples(q+bend+.34*mids.xy,vec4(9.5,12.5,5.98,18.1),vec4(2.96,-5.76,15.74,-2.13),
-    vec4(8.37,9.61,10.54,11.86),vec4(.0047,.0032,.00222,.00154),spanPixel);
-  vec3 fine=ripples(q+.45*bend+.19*mids.xy+.064*small.xy,vec4(24.4,28.6,-18.24,54.3),vec4(5.1,-17.8,37.1,-9.2),
-    vec4(12.73,15.13,16.6,19.55),vec4(.00127,.00089,.00057,.00042),spanPixel);
-  vec2 tilt=slope+mids.xy+small.xy+fine.xy;
+  // Multi-directional 2D wave chop domain-warped across five scales plus two
+  // evenly spread, noise-warped crossing bands keeps ripples crisp and
+  // cellular without forming parallel stripes at grazing angles.
+  vec2 q=p+slope*1.6;
+  vec3 c0=chopBand(q,vec2(.9205,.3907),.42,.48,.088,spanPixel);
+  vec3 c1=chopBand(q+c0.xy*.85+vec2(37.2,19.4),vec2(.6018,-.7986),.88,.72,.095,spanPixel);
+  vec3 c2=chopBand(q+(c0.xy+c1.xy)*.52+vec2(-23.7,51.8),vec2(-.2924,.9563),1.85,1.05,.092,spanPixel);
+  vec3 c3=chopBand(q+(c1.xy+c2.xy)*.28+vec2(71.5,-43.2),vec2(-.7771,-.6293),3.85,1.45,.082,spanPixel);
+  vec3 c4=chopBand(q+c3.xy*.16+vec2(-58.1,-67.3),vec2(.5150,.8572),7.90,1.95,.064,spanPixel);
+  vec2 warp=c0.xy*1.65+vec2(c0.z,c1.z)*2.4;
+  vec3 mids=ripples(q+warp,
+    vec4(2.56,2.15,-1.24,-2.14),vec4(1.36,-2.31,3.07,-2.65),
+    vec4(4.80,5.01,5.13,5.21),vec4(.0068,.0062,.0058,.0054),spanPixel);
+  vec3 small=ripples(q+warp*.48+c1.xy*.55+mids.xy*.42,
+    vec4(3.95,9.35,-8.38,-1.35),vec4(8.10,-3.04,6.31,-11.02),
+    vec4(8.46,8.84,9.13,9.39),vec4(.0021,.0019,.0018,.0016),spanPixel);
+  vec2 tilt=slope+c0.xy+c1.xy+c2.xy+c3.xy+c4.xy+mids.xy+small.xy;
   vec3 n=normalize(vec3(-tilt.x,1.,-tilt.y));
-  float y=seaPoint.y+mids.z+small.z;
+  float chopH=.32*c0.z+.55*c1.z+.85*c2.z+c3.z+mids.z+small.z;
+  float y=seaPoint.y+chopH;
   float facing=clamp(dot(n,-ray),0.,1.);
   float fresnel=pow(1.-facing,4.);
   vec3 key=mix(sun,moon,smoothstep(.5,.91,night));
@@ -205,13 +239,12 @@ void main(){
   sky=mix(sky,vec3(.12,.237,.28),rock*.86);
   water=mix(water,sky,rim);
   water+=vec3(.107,.174,.212)*(.36+.64*day)*(front+.65*y);
-  // Diffuse skylight catches short faces at a grazing angle. Use the
-  // local tangent so the same crest changes brightness along its length.
+  // Diffuse skylight catches short 2D facets facing the viewer.
   float glancing=dot(tilt,ray.xz);
-  float lines=smoothstep(.079,.166,glancing+.52*mids.z+.23*front);
-  float spark=smoothstep(.146,.218,glancing+.36*front);
-  water+=mix(vec3(.074,.123,.124),vec3(.026,.055,.086),night)*(lines+spark*.98)*(1.-.63*rock);
-  water*=1.-.075*smoothstep(.034,.142,-glancing);
+  float lines=smoothstep(.075,.205,glancing+.36*chopH+.22*front);
+  float spark=smoothstep(.145,.255,glancing+.34*front);
+  water+=mix(vec3(.074,.123,.124),vec3(.026,.055,.086),night)*(lines*.88+spark*1.05)*(1.-.63*rock);
+  water*=1.-.075*smoothstep(.038,.152,-glancing);
 
   // Short, directional sun and moon glints. No white pigment drifting
   // across open water. Keep a broken band of light below a low sun.
@@ -225,11 +258,11 @@ void main(){
   float shine=pow(moonRay,84.+520.*crisp);
   water+=solar*vec3(1.,.857,.624)*(.87*glint+.073*shade)*(1.-.96*rock);
   water+=lunar*vec3(.65,.84,1.)*(.54*shine+.055*pow(moonRay,20.))*(1.-.96*rock);
-  // Occasional narrow wind streaks on the steepest wavelets.
+  // Occasional small wind flecks on the steepest short wavelet crests.
   vec3 white=mix(vec3(.937,.991,.975),vec3(.34,.52,.65),night);
-  float crest=mids.z+small.z+.055*y;
-  float edge=smoothstep(.020,.026,crest)*smoothstep(.032,.124,-tilt.x);
-  water=mix(water,white,edge*(.14+.26*day));
+  float crest=c1.z+c2.z+mids.z+small.z+.05*y;
+  float edge=smoothstep(.044,.076,crest)*smoothstep(.13,.24,length(tilt));
+  water=mix(water,white,edge*(.13+.24*day));
 
   // Shore waves run up, split into thin threads and recede. Sample
   // texture noise only here, where turbulence carries bubbles.

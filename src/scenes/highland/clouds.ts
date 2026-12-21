@@ -2,17 +2,23 @@ import * as T from 'three'
 import type { SkyController, Triple } from '../../core/atmosphere'
 import { Batch, random } from '../../core/shapes'
 
+const cloudBillowGLSL = `
+float cloudBillow(vec2 xz, float t){
+  vec2 drift=xz+vec2(1.44,-.74)*t;
+  float w1 = sin(drift.x * 0.024) * cos(drift.y * 0.022);
+  float w2 = sin((drift.x * 0.7 - drift.y * 0.5) * 0.055) * 0.6;
+  float w3 = cos(drift.x * 0.08 + drift.y * 0.07 + t * 0.019) * 0.35;
+  return w1 * 2.6 + w2 * 1.6 + w3 * 0.9;
+}`
+
 const cloudSeaVert = `
 varying vec3 worldPos;
 varying float billow;
 uniform float time;
+${cloudBillowGLSL}
 void main(){
   vec3 p = position;
-  vec2 drift=p.xz+vec2(1.44,-.74)*time;
-  float w1 = sin(drift.x * 0.024) * cos(drift.y * 0.022);
-  float w2 = sin((drift.x * 0.7 - drift.y * 0.5) * 0.055) * 0.6;
-  float w3 = cos(drift.x * 0.08 + drift.y * 0.07 + time * 0.019) * 0.35;
-  billow = w1 * 2.6 + w2 * 1.6 + w3 * 0.9;
+  billow = cloudBillow(p.xz, time);
   p.y += billow;
   vec4 wp = modelMatrix * vec4(p, 1.);
   worldPos = wp.xyz;
@@ -57,14 +63,82 @@ void main(){
 // Both ranges wrap around the plateau. Angular frequencies are integral so
 // that the elevation, gullies and lighting join across the north seam.
 function distantPeaks(scene: T.Scene, sky: SkyController, light: T.Color, shade: T.Color) {
-  const positions: number[] = [],
-    indices: number[] = []
-  // Circular terrain strips have different ridge lines. Warping the same
-  // gullies downhill leaves connected spurs and snow-filled couloirs.
-  for (let layer = 0; layer < 3; layer++) {
+  const material = new T.ShaderMaterial({
+    uniforms: {
+      tex: { value: sky.tex },
+      horizon: { value: sky.horizon },
+      light: { value: light },
+      shade: { value: shade },
+      sun: { value: sky.keyDir },
+      time: sky.timeUniform,
+    },
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+      varying vec3 p, n;
+      void main() {
+        p = position;
+        n = normal;
+        gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: `
+      uniform vec3 horizon, light, shade, sun;
+      uniform float time;
+      uniform sampler2D tex;
+      varying vec3 p, n;
+      ${cloudBillowGLSL}
+      float hashNoise(vec2 q) {
+        vec2 s=fract(q);
+        return texture2D(tex,(floor(q)+s*s*(3.-2.*s)+.5)/256.).r;
+      }
+      void main() {
+        float d=length(p.xz);
+        float nearLayer=1.-smoothstep(144.,171.,d);
+        float cloudY=14.+cloudBillow(p.xz,time);
+        float above=p.y-cloudY;
+        vec2 bankUv=p.xz*.017+vec2(time*.022,-time*.012);
+        float bank=hashNoise(bankUv)*.62+hashNoise(bankUv*2.25+vec2(4.1,2.3))*.38;
+        float veilBase=2.6+bank*7.4+nearLayer*3.;
+        float veilSpan=mix(14.,17.,nearLayer);
+        float emerge=smoothstep(veilBase,veilBase+veilSpan,above);
+        float alpha=emerge*emerge*(3.-2.*emerge);
+        if(alpha<.002) discard;
+
+        float depth=smoothstep(236.,321.,d);
+        vec2 uv=p.xz+vec2(.45,.56)*p.y;
+        float vein=hashNoise(uv*.24);
+        float rockGrain=hashNoise(uv*1.3+vein*4.);
+        float chip=hashNoise(uv*3.1);
+        float strata=sin(.55*p.x+.37*p.z+p.y*2.35+4.*vein+rockGrain);
+        float grit=vein*.52+rockGrain*.29+chip*.13+.06*strata-.47;
+        vec3 N=normalize(n+vec3(grit*.34,.06*strata,0.));
+        float sunlit=smoothstep(-.33,.88,dot(N,sun)+grit*.43);
+        float snowline=59.+depth*17.+27.*(.65-N.y)-grit*23.;
+        float snow=smoothstep(snowline-1.3,snowline+1.6,p.y);
+        snow*=smoothstep(.16,.54,N.y+grit*.31+.012*(p.y-snowline));
+        vec3 rock=shade*mix(vec3(.35,.42,.52),vec3(.84,.81,.79),sunlit);
+        vec3 ice=mix(shade*vec3(.76,.84,.94),light,.22+.75*sunlit);
+        vec3 cliff=mix(rock,ice,snow)*(.99+grit*.21);
+        cliff=mix(cliff,cliff*vec3(.66,.76,.76),nearLayer);
+        float mist = hashNoise(vec2(p.x*.031+p.z*.025,p.y*.133+vein*.29));
+        float clarity=smoothstep(veilBase+2.,veilBase+34.,above+3.2*vein+4.8*mist)*(.85+.15*mist);
+        clarity*=mix(.87,.53,depth)*smoothstep(.16,.90,emerge);
+        vec3 cloudMist=mix(mix(shade,light,.76),horizon,.34);
+        vec3 farHaze=mix(horizon,shade,.23);
+        vec3 haze=mix(cloudMist,farHaze,smoothstep(veilBase+4.,veilBase+26.,above));
+        gl_FragColor=sRGBTransferEOTF(vec4(mix(haze,cliff,clarity),alpha));
+        #include <colorspace_fragment>
+      }`,
+  })
+  const group = new T.Group()
+  group.name = 'alpine-ridges'
+  // Render concentric ranges back-to-front so translucent cloud-submerged
+  // bases blend cleanly over the cloud sea and farther peaks without seams.
+  for (let layer = 2; layer >= 0; layer--) {
+    const positions: number[] = [],
+      indices: number[] = []
     const columns = [840, 1216, 1056][layer],
-      rows = [14, 26, 18][layer]
-    const offset = positions.length / 3
+      rows = [24, 26, 20][layer]
     for (let j = 0; j <= rows; j++) {
       const t = j / rows
       for (let i = 0; i < columns; i++) {
@@ -97,70 +171,24 @@ function distantPeaks(scene: T.Scene, sky: SkyController, light: T.Color, shade:
         const radius = [87, 152, 258][layer] + t * [55, 79, 114][layer] + 9 * wave(8, 1.2) + 2.5 * wave(21, t)
         const cut = 4 * t * (1 - t) * rib + 2.16 * wave(68, t * 11) * wave(37, 13 * t) + 1.04 * wave(173, t * 21)
         positions.push(Math.sin(a) * radius, 5 + (summit - 5) * t + cut, -Math.cos(a) * radius)
-        if (j === rows) continue
-        const p = offset + j * columns + i,
-          q = offset + j * columns + ((i + 1) % columns)
+      }
+    }
+    for (let j = rows - 1; j >= 0; j--) {
+      for (let i = 0; i < columns; i++) {
+        const p = j * columns + i,
+          q = j * columns + ((i + 1) % columns)
         indices.push(p, q, p + columns, q, q + columns, p + columns)
       }
     }
+    const geo = new T.BufferGeometry()
+    geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+    geo.setIndex(indices)
+    geo.computeVertexNormals()
+    const mesh = new T.Mesh(geo, material)
+    mesh.renderOrder = -3 - layer
+    group.add(mesh)
   }
-  const geo = new T.BufferGeometry()
-  geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
-  geo.setIndex(indices)
-  geo.computeVertexNormals()
-  const material = new T.ShaderMaterial({
-    uniforms: {
-      tex: { value: sky.tex },
-      horizon: { value: sky.horizon },
-      light: { value: light },
-      shade: { value: shade },
-      sun: { value: sky.keyDir },
-    },
-    vertexShader: `
-      varying vec3 p, n;
-      void main() {
-        p = position;
-        n = normal;
-        gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.);
-      }`,
-    fragmentShader: `
-      uniform vec3 horizon, light, shade, sun;
-      uniform sampler2D tex;
-      varying vec3 p, n;
-      float hashNoise(vec2 q) {
-        vec2 s=fract(q);
-        return texture2D(tex,(floor(q)+s*s*(3.-2.*s)+.5)/256.).r;
-      }
-      void main() {
-        float d=length(p.xz);
-        float depth=smoothstep(236.,321.,d);
-        vec2 uv=p.xz+vec2(.45,.56)*p.y;
-        float vein=hashNoise(uv*.24);
-        float rockGrain=hashNoise(uv*1.3+vein*4.);
-        float chip=hashNoise(uv*3.1);
-        float strata=sin(.55*p.x+.37*p.z+p.y*2.35+4.*vein+rockGrain);
-        float grit=vein*.52+rockGrain*.29+chip*.13+.06*strata-.47;
-        vec3 N=normalize(n+vec3(grit*.34,.06*strata,0.));
-        float sunlit=smoothstep(-.33,.88,dot(N,sun)+grit*.43);
-        float snowline=59.+depth*17.+27.*(.65-N.y)-grit*23.;
-        float snow=smoothstep(snowline-1.3,snowline+1.6,p.y);
-        snow*=smoothstep(.16,.54,N.y+grit*.31+.012*(p.y-snowline));
-        vec3 rock=shade*mix(vec3(.35,.42,.52),vec3(.84,.81,.79),sunlit);
-        vec3 ice=mix(shade*vec3(.76,.84,.94),light,.22+.75*sunlit);
-        vec3 cliff=mix(rock,ice,snow)*(.99+grit*.21);
-        float nearLayer=1.-smoothstep(144.,171.,d);
-        cliff=mix(cliff,cliff*vec3(.66,.76,.76),nearLayer);
-        float mist = hashNoise(vec2(p.x*.031+p.z*.025,p.y*.133+vein*.29));
-        float clarity=smoothstep(13.,51.,p.y+4.*vein+6.*mist-3.*nearLayer)*(.83+.17*mist);
-        clarity*=mix(.87,.53,depth);
-        vec3 haze=mix(horizon,shade,.23);
-        gl_FragColor=sRGBTransferEOTF(vec4(mix(haze,cliff,clarity),1.));
-        #include <colorspace_fragment>
-      }`,
-  })
-  const peaks = new T.Mesh(geo, material)
-  peaks.name = 'alpine-ridges'
-  scene.add(peaks)
+  scene.add(group)
 }
 
 export function createCloudSeaAndPeaks(scene: T.Scene, sky: SkyController) {
