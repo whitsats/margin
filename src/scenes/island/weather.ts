@@ -35,13 +35,13 @@ export function islandAtmosphere(scene: T.Scene) {
   const offshore = new T.Color()
   const wake = new T.Vector4(0, 0, 0, 0)
 
-  function addSea(stone: T.Material, moorings: T.Vector4[]) {
+  function* addSea(stone: T.Material, moorings: T.Vector4[]) {
     const sea = new T.Mesh(
       waveGrid(),
       new T.ShaderMaterial({
         uniforms: {
           tex: { value: sky.tex },
-          waves: { value: shoreline(scene, stone) },
+          waves: { value: yield* shoreline(scene, stone) },
           wake: { value: wake },
           moorings: { value: moorings },
           sun: { value: sky.sunDir },

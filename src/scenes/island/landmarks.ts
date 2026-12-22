@@ -15,7 +15,7 @@ const red = 0xca462b,
   cream = 0xfff0c9
 const tau = Math.PI * 2
 
-export function makeLandmarks(scene: T.Scene, blocks: Obstacle[]) {
+export function* makeLandmarks(scene: T.Scene, blocks: Obstacle[]) {
   const plank = [0xb17849, 0xc49361, 0xa57149, 0xb18058, 0xc4905e, 0xb68551]
   const b = new CraftModel({
     woods: new Set([...plank, wood, pine, honey, 0xac7645]),
@@ -149,6 +149,7 @@ export function makeLandmarks(scene: T.Scene, blocks: Obstacle[]) {
   for (const x of [-41.23, -36.77]) {
     b.box(pine, [x, 2.8, 44.5], [0.32, 0.44, 31])
     for (let i = 0; i <= 10; i++) {
+      yield
       const z = 29 + i * 3.07
       b.tube(wood, [x, 1.64, z], 0.15, 0.24, 5.3)
       shade.foot([x, 3.2, z], 0.213, 0.213, 0.184, 0.56, 0, true)
@@ -205,6 +206,7 @@ export function makeLandmarks(scene: T.Scene, blocks: Obstacle[]) {
       if ((i + (x < -39 ? 0 : 2)) % 4 === 0) post(x, 3.2, z)
     }
   }
+  yield
   for (const x of [-38, -40]) b.box(wood, [x, 3.68, 59.84], [2.15, 0.12, 0.16])
   for (let i = 0; i < 16; i++) {
     const z = -36.5 + ((i + 0.5) * 5) / 16
@@ -292,6 +294,7 @@ export function makeLandmarks(scene: T.Scene, blocks: Obstacle[]) {
       b.rod(0x8d533d, radial(a, 1.79, 10.29), radial(a, 2.5, 11.43), 0.106)
     }
   }
+  yield
   for (const a of [-0.98, 0.48, 2.09, 3.65]) {
     for (const y of [3.28, 8.97]) {
       const r = 2.82 - 0.09 * y
@@ -361,6 +364,7 @@ export function makeLandmarks(scene: T.Scene, blocks: Obstacle[]) {
     b.box(iron, [0.55, 1.739, 0.044], [0.136, 0.27, 0.077])
     b.lump(0xe5aa55, [0.55, 1.768, 0.121], [0.072, 0.071, 0.081], undefined, 2)
   })
+  yield
   const flag = new T.PlaneGeometry(2.48, 0.78, 19, 3)
   flag.translate(1.24, 0, 0)
   const flagRest = flag.attributes.position.clone()
@@ -412,6 +416,7 @@ export function makeLandmarks(scene: T.Scene, blocks: Obstacle[]) {
     [5.65, -45.6],
   ])
   for (const z of [24, 15, -7, -18, -27]) {
+    yield
     const x = pathX(z) + 2.84
     post(x, ground(x, z), z)
   }
@@ -425,6 +430,7 @@ export function makeLandmarks(scene: T.Scene, blocks: Obstacle[]) {
     lights.push(l)
     scene.add(l)
   }
+  yield
   shade.mount(scene, 'landmark-shadows')
   b.mount(scene)
   lamp.build(scene, false, litMat)

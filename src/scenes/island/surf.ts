@@ -7,7 +7,7 @@ const span = 384
 const grid = 1536
 const step = grid / span
 const scale = 3 * step
-export function shoreline(scene: T.Scene, stone: T.Material) {
+export function* shoreline(scene: T.Scene, stone: T.Material) {
   const data = new Uint8Array(grid * grid).fill(255)
   const a = new T.Vector3(),
     b = new T.Vector3(),
@@ -37,6 +37,7 @@ export function shoreline(scene: T.Scene, stone: T.Material) {
       )
     )
       continue
+    yield
     const { attributes, index } = obj.geometry as T.BufferGeometry
     const p = attributes.position
     const ids = index?.array
@@ -58,6 +59,7 @@ export function shoreline(scene: T.Scene, stone: T.Material) {
   }
   // Two-pass chamfer distance. Axial steps cost 3, diagonals cost 4.
   for (let z = 1; z < grid - 1; z++) {
+    if (z % 256 === 0) yield
     for (let i = z * grid + 1; i < (z + 1) * grid - 1; i++) {
       data[i] = Math.min(
         data[i],
@@ -69,6 +71,7 @@ export function shoreline(scene: T.Scene, stone: T.Material) {
     }
   }
   for (let z = grid - 2; z > 0; z--) {
+    if (z % 256 === 0) yield
     for (let i = (z + 1) * grid - 2; i > z * grid; i--) {
       data[i] = Math.min(
         data[i],

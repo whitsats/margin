@@ -407,7 +407,7 @@ function wicker(rig: T.Group, b: Tailor) {
   }
 }
 
-export function basket(canopy: T.Mesh, other: boolean) {
+export function* basket(canopy: T.Mesh, other: boolean) {
   const rig = new T.Group()
   rig.name = 'balloon-basket'
   rig.position.y = -8.54
@@ -432,8 +432,10 @@ export function basket(canopy: T.Mesh, other: boolean) {
   b.build(rig, false)
   const flame = new T.Mesh(new T.ConeGeometry(0.127, 0.51, 14), new T.MeshBasicMaterial({ color: 0xffc657 }))
   rig.add(flame)
-  const wave = traveller(rig, true, other),
-    watch = traveller(rig, false, other)
+  yield
+  const wave = traveller(rig, true, other)
+  yield
+  const watch = traveller(rig, false, other)
   const point = new T.Vector3()
   const closeup = { point: new T.Vector3(), span: 1.29 * canopy.scale.x }
   return {

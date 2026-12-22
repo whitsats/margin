@@ -288,7 +288,7 @@ function buildWindmill(
   return hub
 }
 
-export function buildHighlandStructures(scene: T.Scene, colliders: ColliderSet): HighlandStructures {
+export function* buildHighlandStructures(scene: T.Scene, colliders: ColliderSet): Generator<void, HighlandStructures> {
   const plaster = 0xfbf3e0
   const roofRed = 0xc25439
   const roofDark = 0x9e3e29
@@ -305,9 +305,12 @@ export function buildHighlandStructures(scene: T.Scene, colliders: ColliderSet):
 
   // 1. Three animated alpine windmills across the sprawling 120m plateau!
   const mainHub = buildWindmill(scene, m, shade, -11.5, 4, 1.0, 0.42, colliders)
+  yield
   const eastHub = buildWindmill(scene, m, shade, 17.5, -14, 0.82, -0.35, colliders)
+  yield
   const westHub = buildWindmill(scene, m, shade, -34, -14, 0.92, 0.65, colliders)
 
+  yield
   // 2. Cantilevered Cloud-Sea Overlook Deck (x: -4.8..4.8, z: -30.5..-24.5, y = 32.2).
   m.box(timber, [0, 32.095, -27.5], [9.58, 0.13, 5.99])
   for (let i = 0; i < 18; i++) {
@@ -479,6 +482,7 @@ export function buildHighlandStructures(scene: T.Scene, colliders: ColliderSet):
   bm.mount(bellPivot)
   scene.add(bellPivot)
 
+  yield
   // 3. Detailed Alpine Weather Observatory Cabin (x: 4.2..9.6, z: -6.2..-0.8, y = 29.06)
   //    + outdoor white louvered Stevenson meteorological shelter (百叶箱)!
   const cx = 6.9
@@ -635,6 +639,7 @@ export function buildHighlandStructures(scene: T.Scene, colliders: ColliderSet):
 
   print(scene, 'peaks', [cx + 1.72, cy + 1.78, cz - 2.467], 1.03, 0.62)
   print(scene, 'weather', [cx + 1.32, cy + 0.835, cz], 0.554, 0.455, -Math.PI / 2 - 0.1, true)
+  yield
   // Outdoor white wooden Stevenson Meteorological Shelter (百叶箱) beside the cabin at [8.4, y, 0.9].
   const stX = 8.4
   const stZ = 0.9
@@ -725,6 +730,7 @@ export function buildHighlandStructures(scene: T.Scene, colliders: ColliderSet):
   const halos = haloDots([cx + 1.2, cy + 1.32, cz - 1.5, cx - 3.02, cy + 2.24, cz - 1.15], 1.85, 0xffb24c)
 
   const glowMat = new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false })
+  yield
   m.mount(scene)
   shade.mount(scene)
   glow.build(scene, false, glowMat).position.set(cx, cy, cz)

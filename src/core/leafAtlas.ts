@@ -1,12 +1,16 @@
 import * as T from 'three'
 import { random } from './shapes'
 
+const atlases = new Map<BiomeAtlasKind, T.DataTexture>()
+
 export type BiomeAtlasKind = 'temperate' | 'winter' | 'autumn'
 type Blade = 'maple' | 'ginkgo' | 'oak' | 'bamboo' | 'cypress' | 'fir' | 'snow' | 'twig'
 
 // Local coordinates are relative to the centre of one leaf. A single atlas
 // contains whole twigs, including the negative space between adjacent shoots.
-export function buildBiomeLeafAtlas(kind: BiomeAtlasKind) {
+export function* buildBiomeLeafAtlas(kind: BiomeAtlasKind) {
+  const shared = atlases.get(kind)
+  if (shared) return shared
   const size = 512,
     width = size * 2
   const rgba = new Uint8ClampedArray(width * width * 4)
@@ -18,8 +22,9 @@ export function buildBiomeLeafAtlas(kind: BiomeAtlasKind) {
   for (let i = 0; i < rgba.length; i += 4) {
     rgba[i] = rgba[i + 1] = rgba[i + 2] = 184
   }
-  tiles.forEach((species, tile) => {
-    if ((kind === 'winter' && tile < 2) || (kind === 'temperate' && tile === 3)) return
+  for (const [tile, species] of tiles.entries()) {
+    if ((kind === 'winter' && tile < 2) || (kind === 'temperate' && tile === 3)) continue
+    yield
     const offset = (tile % 2) * size + Math.floor(tile / 2) * size * width
     const winter = species === 'snow'
     const conifer = species === 'fir' || winter
@@ -80,6 +85,7 @@ export function buildBiomeLeafAtlas(kind: BiomeAtlasKind) {
       axis(0.5, 0.02, Math.PI / 2, 0.926, 0.008, 106)
       for (const side of [-1, 1]) {
         for (let i = 0; i < 14; i++) {
+          if (i % 4 === 0) yield
           const t = (i + 0.8 * seed()) / 14
           const x = 0.5,
             y = 0.045 + 0.833 * t
@@ -112,7 +118,7 @@ export function buildBiomeLeafAtlas(kind: BiomeAtlasKind) {
           }
         }
       }
-      return
+      continue
     }
     const shoot = (x: number, y: number, a: number, length: number, count: number) => {
       const dx = Math.cos(a) * length,
@@ -137,6 +143,7 @@ export function buildBiomeLeafAtlas(kind: BiomeAtlasKind) {
       const fan = random(6583)
       paint('twig', 0.5, 0.48, Math.PI / 2, 0.47, winter ? 0.018 : 0.009, winter ? 202 : 111)
       for (let i = 0; i < 34; i++) {
+        if (i % 8 === 0) yield
         const t = (i + 0.58 * fan()) / 34,
           side = i % 2 ? -1 : 1
         const a = Math.PI / 2 + side * (1.02 + 0.35 * fan() - 0.33 * t)
@@ -158,6 +165,7 @@ export function buildBiomeLeafAtlas(kind: BiomeAtlasKind) {
     } else {
       const stems = narrow ? 8 : 13
       for (let i = 0; i < stems; i++) {
+        if (i % 4 === 0) yield
         const a = ((i + rnd() * 0.6) * 2 * Math.PI) / stems
         const len = 0.28 + 0.135 * rnd()
         shoot(0.5, 0.5, a, len, narrow ? 11 : 13)
@@ -165,12 +173,14 @@ export function buildBiomeLeafAtlas(kind: BiomeAtlasKind) {
           shoot(0.5 + 0.49 * len * Math.cos(a), 0.5 + 0.49 * len * Math.sin(a), a + 0.72, 0.14 + rnd() * 0.07, 6)
       }
     }
-  })
+  }
   const atlas = new T.DataTexture(new Uint8Array(rgba.buffer), width, width)
   atlas.magFilter = T.LinearFilter
   atlas.minFilter = T.LinearMipmapLinearFilter
   atlas.anisotropy = 4
   atlas.generateMipmaps = true
   atlas.needsUpdate = true
+  atlas.userData.shared = true
+  atlases.set(kind, atlas)
   return atlas
 }

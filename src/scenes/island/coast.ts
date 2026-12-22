@@ -5,7 +5,7 @@ import { type XYZ } from '../../core/shapes'
 import { Model, brass, iron } from '../../core/model'
 import { offshore } from './islets'
 
-export function seascape(scene: T.Scene, leaves: T.Material, stone: T.MeshLambertMaterial) {
+export function* seascape(scene: T.Scene, leaves: T.Material, stone: T.MeshLambertMaterial) {
   const stacks = [
     [-103, -119, 21, 24],
     [-84, -133, 13, 11],
@@ -22,8 +22,9 @@ export function seascape(scene: T.Scene, leaves: T.Material, stone: T.MeshLamber
     [14, 152, 68, 29],
     [-68, 105, 15, 13],
   ]
-  offshore(scene, stacks, leaves, stone)
+  yield* offshore(scene, stacks, leaves, stone)
 
+  yield
   const boats = [
     [-34, -74, 1.23],
     [-88, -61, 0.66],
@@ -103,6 +104,7 @@ export function seascape(scene: T.Scene, leaves: T.Material, stone: T.MeshLamber
     m.rotation.y = i === 0 ? 0.916 : 0.12 + i * 0.37
     return m
   })
+  yield
   const gulls = flights(scene, true)
   const boatTarget = new T.Vector3()
   function update(time: number) {

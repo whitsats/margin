@@ -212,7 +212,7 @@ function teaTray(m: Model) {
   pottery(m, cup, indigo, 0x754223, true)
 }
 
-function arrangement(scene: T.Scene, colliders: ColliderSet) {
+function* arrangement(scene: T.Scene, colliders: ColliderSet) {
   const m = new CraftModel({
     woods: new Set([oak, pine, 0xc08954]),
     weaves: new Set([ivory, 0xe99874, 0xc75038]),
@@ -277,8 +277,10 @@ function arrangement(scene: T.Scene, colliders: ColliderSet) {
       }
     }
   }
+  yield
   // Stitched pillow, linen napkin and low timber serving board.
   cushion(m, pillow, -0.16, [0.89, 0.24, 0.51], 0x618a82, 0xe9d6a8)
+  yield
   m.at(basket, 0.28, () => {
     // Split willow basket. Taper each row and alternate dark and light strands.
     for (let i = 0; i < 9; i++) {
@@ -321,14 +323,17 @@ function arrangement(scene: T.Scene, colliders: ColliderSet) {
     provisions(m)
   })
   colliders.circle(picnic.x - 0.72, picnic.z - 0.6, 0.42)
+  yield
   m.at(tray, trayAngle, () => teaTray(m))
   colliders.circle(kiteTarget[0], kiteTarget[2], 0.27)
+  yield
   const mesh = m.mount(scene)
   mesh.position.copy(worldPoint(0, 0, 0))
 }
 
-export function buildPicnic(scene: T.Scene, colliders: ColliderSet, interactions: InteractionList) {
-  arrangement(scene, colliders)
+export function* buildPicnic(scene: T.Scene, colliders: ColliderSet, interactions: InteractionList) {
+  yield* arrangement(scene, colliders)
+  yield
   const drink = worldPoint(...tray).add(new T.Vector3(...cup).applyAxisAngle(new T.Vector3(0, 1, 0), trayAngle))
   drink.y += 0.129
   const vapor = steam(scene, [drink.toArray()], 0.22)

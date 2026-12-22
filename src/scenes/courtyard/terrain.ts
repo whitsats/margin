@@ -200,7 +200,7 @@ function gardenBlossom() {
   return g
 }
 
-export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
+export function* makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
   const g = new T.PlaneGeometry(edge * 2, edge * 2, size - 1, size - 1)
   g.rotateX(-Math.PI / 2)
   const pos = g.attributes.position
@@ -219,6 +219,7 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
 
   const mask = new Float32Array(pos.count * 3)
   for (let i = 0; i < pos.count; i++) {
+    if (i % 4096 === 0) yield
     const x = pos.getX(i)
     const z = pos.getZ(i)
     const y = heights[i]
@@ -251,6 +252,7 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
   terrain.name = 'courtyard-terrain'
   terrain.receiveShadow = true
   scene.add(terrain)
+  yield
 
   // Hand-laid 8-corner chipped stone steps: south approach AND upper north maple mountain trail!
   const stonePal = [0x8b8980, 0x9c988e, 0x7d7e77, 0xa8a295, 0x8d887d, 0x979388]
@@ -306,7 +308,7 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
   stepping.build(scene)
 
   // Distant multi-ridge misty autumn mountain silhouettes.
-  buildMountainRange(
+  yield* buildMountainRange(
     scene,
     [
       [-155, -145, 89, 122],
@@ -327,6 +329,7 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
     },
   )
 
+  yield
   const layered = new LeafLayers()
   const shade = new GroveShadows(ground)
   const cells = new Map<number, FoliageCell>()
@@ -372,6 +375,7 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
   }
 
   // Hero multi-branch detailed trees framing gate, pond, pavilion, and upper mountain maple trail!
+  yield
   const heroTrees: [number, number, number, 'maple' | 'ginkgo' | 'cedar'][] = [
     [-5.8, 22.8, 6.4, 'maple'],
     [6.2, 22.2, 8.2, 'ginkgo'],
@@ -393,6 +397,7 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
     [11.8, -50.2, 8.8, 'ginkgo'],
   ]
   for (const [x, z, h, kind] of heroTrees) {
+    yield
     const y = ground(x, z)
     shadeFoot(g, x, z, 0.38 * h, 0.62)
     const b = cluster(x, z)
@@ -416,6 +421,7 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
 
   // Expansive surrounding autumn mountain forest across the full ~160m valley!
   for (let i = 0; i < 360; i++) {
+    if (i % 12 === 0) yield
     const x = (rand() - 0.5) * 185
     const z = (rand() - 0.5) * 185 - 8
     if (pondRadius(x, z) < 1.65) continue
@@ -438,6 +444,7 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
   const shrubCols = [0x4c7036, 0x5d823b, 0x6f8e3d, 0x9c4b2d, 0xb86d32]
   const bank = createBank(waterY, ground)
   for (let i = 0; i < 64; i++) {
+    if (i % 12 === 0) yield
     const a = (i / 64) * Math.PI * 2 + rand() * 0.08
     const wobble = 1 + 0.06 * Math.sin(a * 3 + 0.5) + 0.04 * Math.cos(a * 5 - 0.8)
     const rad = 0.99 + rand() * 0.1
@@ -453,6 +460,7 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
   // so the boulders, lanterns and collision volumes stay in place.
   const shoreRand = random(882)
   for (let i = 0; i < 88; i++) {
+    if (i % 12 === 0) yield
     const a = shoreRand() * Math.PI * 2
     const u = 9.5 * Math.cos(a),
       v = 6.7 * Math.sin(a)
@@ -468,6 +476,7 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
   }
   bank.build(scene, terrain.material)
   for (let i = 0; i < 380; i++) {
+    if (i % 12 === 0) yield
     const x = (rand() - 0.5) * 115
     const z = (rand() - 0.5) * 120 - 8
     if (pondRadius(x, z) < 1.48 || onPavilion(x, z) || onPavilionSteps(x, z)) continue
@@ -497,11 +506,17 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
     addBambooClump(x, z, n, grove)
   }
   const clock = { value: 0 }
-  const leaves = createBiomeCanopyMaterial(clock, 'autumn')
+  yield
+  const leaves = yield* createBiomeCanopyMaterial(clock, 'autumn')
   const mat = createBarkMaterial()
+  yield
   shade.mount(scene, 'grove-shadows')
   layered.mount(scene, clock)
-  for (const batch of cells.values()) batch.finish(scene, mat, leaves)
+  yield
+  for (const batch of cells.values()) {
+    yield
+    batch.finish(scene, mat, leaves)
+  }
 
   // Wind-swaying moss grass, shoreline reeds & autumn wildflowers across the expanded 110m valley!
   const grassMat = makeWindMat(clock, false)
@@ -538,6 +553,7 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
 
   const grassGroups: T.InstancedMesh[] = []
   for (let gx = -3; gx <= 3; gx++) {
+    yield
     for (let gz = -3; gz <= 2; gz++) {
       const x0 = gx * 18
       const z0 = gz * 18 + 2

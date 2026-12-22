@@ -5,7 +5,7 @@ import { ColliderSet } from '../../core/craft'
 import { disposeScene } from '../../core/dispose'
 import { InteractionList } from '../../core/interact'
 import { deskActions } from '../../core/desk'
-import { eyeHeight, silentAudioFrame, type Action, type SceneDescriptor, type SceneInstance } from '../../core/scene'
+import { eyeHeight, staged, silentAudioFrame, type Action, type SceneDescriptor, type SceneInstance } from '../../core/scene'
 import { buildStationArchitecture, doorHinge, guestDesk, notebookPos, radioPos, stationSeats, stovePos } from './architecture'
 import {
   floor,
@@ -39,10 +39,12 @@ const guestNotes = [
 
 const toast = (text: string): Action => ({ kind: 'toast', text })
 
-export function createStationScene(scene: T.Scene): SceneInstance & {
+export const createStationScene = staged(buildStationScene)
+
+function* buildStationScene(scene: T.Scene): Generator<void, SceneInstance & {
   stoveLit: () => boolean
   radioChannel: () => number
-} {
+}> {
   const colliders = new ColliderSet()
   const sky = createAtmosphere(scene, {
     times: ['深夜雪霁', '暮蓝微雪', '冬日雪晴'],
@@ -70,9 +72,13 @@ export function createStationScene(scene: T.Scene): SceneInstance & {
     noiseSeed: 91,
   })
 
-  const terrainRes = makeStationTerrain(scene, colliders)
-  const arch = buildStationArchitecture(scene, colliders)
-  const train = createNightTrain(scene)
+  yield
+  const terrainRes = yield* makeStationTerrain(scene, colliders)
+  yield
+  const arch = yield* buildStationArchitecture(scene, colliders)
+  yield
+  const train = yield* createNightTrain.steps(scene)
+  yield
   const snow = createSnowfall(scene)
 
   let stoveLit = true
@@ -87,6 +93,7 @@ export function createStationScene(scene: T.Scene): SceneInstance & {
   const inside = (eye: T.Vector3) => inWaitingRoom(eye.x, eye.z)
   const interactions = new InteractionList()
   for (const z of arch.canopyPosts) interactions.pillar(1.55, z, 2.85, 5.75, 0.085)
+  yield
   const updateSnowman = buildSnowman(scene, colliders, interactions)
   const updateStarlight = buildStarlight(scene, sky, colliders, interactions)
   const updatePost = buildPost(scene, colliders, interactions)

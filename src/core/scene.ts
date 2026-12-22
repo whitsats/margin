@@ -101,6 +101,42 @@ export interface ScenicStop {
   lookAt: readonly [number, number, number]
 }
 
+// Keep startup, previews and paced transitions on the very same construction path.
+export function staged<S>(steps: (scene: T.Scene) => Generator<void, S>) {
+  function create(scene: T.Scene): S {
+    const work = steps(scene)
+    let part = work.next()
+    while (!part.done) part = work.next()
+    return part.value
+  }
+  return Object.assign(create, { steps })
+}
+
+export async function buildInSlices<S>(work: Generator<void, S>, signal: AbortSignal): Promise<S> {
+  // Paint the selection before starting. Microtasks alone would starve input and rendering.
+  await new Promise(requestAnimationFrame)
+  // Queue ordinary tasks, not boosted continuations that can starve other timers.
+  // A channel also avoids the minimum delay on a long chain of nested timeouts.
+  const channel = new MessageChannel()
+  try {
+    for (;;) {
+      await new Promise<void>((resolve) => {
+        channel.port1.onmessage = () => resolve()
+        channel.port2.postMessage(null)
+      })
+      signal.throwIfAborted()
+      const deadline = performance.now() + 8
+      do {
+        const part = work.next()
+        if (part.done) return part.value
+      } while (performance.now() < deadline)
+    }
+  } finally {
+    channel.port1.close()
+    channel.port2.close()
+  }
+}
+
 export interface SceneDescriptor {
   readonly id: string
   readonly name: string
@@ -110,7 +146,7 @@ export interface SceneDescriptor {
   readonly returnLabel: string
   readonly themeColor: string
   readonly background: string
-  create(scene: T.Scene): SceneInstance
+  create: ReturnType<typeof staged<SceneInstance>>
 }
 
 export function silentAudioFrame(night: number): AudioFrame {

@@ -39,7 +39,7 @@ export interface StationArchitecture {
   collides(x: number, z: number, doorAngle: number): boolean
 }
 
-export function buildStationArchitecture(scene: T.Scene, colliders: ColliderSet): StationArchitecture {
+export function* buildStationArchitecture(scene: T.Scene, colliders: ColliderSet): Generator<void, StationArchitecture> {
   const rnd = random(404)
   const snow = 0xedf4fc
   const timber = 0x5c3e32
@@ -75,6 +75,7 @@ export function buildStationArchitecture(scene: T.Scene, colliders: ColliderSet)
   const platformLights: T.PointLight[] = []
 
   trackwork(m, colliders, shade)
+  yield
   snowGalleries(scene, colliders)
   // Open walkable wooden level crossing boards spanning across the rails at z = 8.8..12.6!
   for (let i = 0; i < 11; i++) {
@@ -82,6 +83,7 @@ export function buildStationArchitecture(scene: T.Scene, colliders: ColliderSet)
     m.box(plankColors[i % plankColors.length], [4.6, 2.13, cz], [4.95, 0.08, 0.31])
   }
 
+  yield
   // 2. Main wooden platform (x: -2.4..2.4, z: -16..8, floor y = 2.85) + north deck (-21..-16).
   m.box(0x48352d, [0, 2.38, -4], [4.74, 0.78, 24.0])
   for (let i = 0; i < 60; i++) {
@@ -163,6 +165,7 @@ export function buildStationArchitecture(scene: T.Scene, colliders: ColliderSet)
   railSpan(-0.5, 7.8)
   railSpan(-15.9, -6.5)
 
+  yield
   // Platform canopy awning over central platform (z: -9..3) with diagonal braces & hanging icicles!
   // Offset the entire middle bay so the sightline to the train stays clear
   // from inside. Its wall bracket leaves room for the door to swing both ways.
@@ -266,6 +269,7 @@ export function buildStationArchitecture(scene: T.Scene, colliders: ColliderSet)
   }
   print(scene, 'timetable', [-2.262, 4.45, -1.65], 1.01, 0.81, Math.PI * 0.5)
 
+  yield
   // Warm pendant lamps under canopy + tall wooden station lamps.
   const addPlatformLamp = (x: number, y: number, z: number, withLight: boolean) => {
     m.rod(iron, [x, y + 0.52, z], [x, y + 0.06, z], 0.025)
@@ -498,6 +502,7 @@ export function buildStationArchitecture(scene: T.Scene, colliders: ColliderSet)
   const crossHaloR = haloDots([crossX + 0.36, 5.15, crossZ + 0.12], 1.4, 0xff3c30)
   scene.add(crossLeft, crossRight, crossHaloL, crossHaloR)
 
+  yield
   // 3. Handcrafted Timber Waiting Room (x: -7.4..-2.4, z: -6.5..-0.5, floor y = 2.85).
   const wx = -4.9
   const wy = 2.85
@@ -588,7 +593,9 @@ export function buildStationArchitecture(scene: T.Scene, colliders: ColliderSet)
     // Cast-iron chimney rising from stove.
     m.tube(iron, [-0.747, 3.47, -1.609], 0.113, 0.113, 4.76, 24)
     m.tube(iron, [-0.747, 5.9, -1.609], 0.05, 0.28, 0.18, 24)
-
+  })
+  yield
+  m.at([wx, wy, wz], 0, () => {
     // Woven winter rug in center of waiting room.
     m.box(0x883e36, [-0.1, 0.014, -0.3], [2.2, 0.018, 2.8])
     m.box(0xd9be8a, [-0.1, 0.024, -0.3], [1.96, 0.01, 2.54])
@@ -656,6 +663,7 @@ export function buildStationArchitecture(scene: T.Scene, colliders: ColliderSet)
   const door = doorModel.mount(scene)
   door.position.set(...doorHinge)
 
+  yield
   // Station benches & radio with tight OBB colliders.
   for (const { position, yaw } of stationSeats) {
     placeBench(m, shade, position, yaw, position[0] > 2.4 ? ground : undefined)
@@ -683,6 +691,7 @@ export function buildStationArchitecture(scene: T.Scene, colliders: ColliderSet)
 
   const litMat = new T.MeshBasicMaterial({ color: 0xffe49e, vertexColors: true, toneMapped: false })
   const halos = haloDots(lampHalos, 2.8, 0xffb354)
+  yield
   m.mount(scene)
   lit.build(scene, false, litMat)
   scene.add(halos, stoveGlowMesh, stoveLight, stoveHalo, deskLight, smoke)

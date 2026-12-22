@@ -165,7 +165,7 @@ function lily(b: Model, x: number, z: number, r: number, spin: number, blossom: 
   }
 }
 
-export function createPondAndLeaves(scene: T.Scene, sky: SkyController, stones: BankStone[]) {
+export function* createPondAndLeaves(scene: T.Scene, sky: SkyController, stones: BankStone[]) {
   const rnd = random(606)
   const food = createFeeding(scene)
 
@@ -215,9 +215,11 @@ export function createPondAndLeaves(scene: T.Scene, sky: SkyController, stones: 
   const pads = new Model(true)
 
   for (const [px, pz, r] of padPositions) {
+    yield
     lily(pads, px, pz, r, rnd() * Math.PI * 2, rnd() < 0.47 || px === 4.5)
   }
   // Anchor the reeds to the actual waterline, including the shallower terrace below the pavilion.
+  yield
   const margin = random(451)
   for (const [a, h] of [
     [-0.88, 0.76],
@@ -270,7 +272,7 @@ export function createPondAndLeaves(scene: T.Scene, sky: SkyController, stones: 
     'water-plants'
 
   const scales = koiMaterial(sky.timeUniform, waterY)
-  const koiList = koi.map((_, idx) => {
+  function placeKoi(idx: number) {
     const mesh = makeKoi(scene, scales, idx)
     const side = idx % 2 === 0 ? -1 : 1
     const north = idx < 2 // The stone shelf below the tea pavilion narrows this end of the pond.
@@ -285,7 +287,13 @@ export function createPondAndLeaves(scene: T.Scene, sky: SkyController, stones: 
       seek: 0,
       slot: Math.floor(idx / 2),
     }
-  })
+  }
+  const koiList: ReturnType<typeof placeKoi>[] = []
+  for (const idx of koi.keys()) {
+    yield
+    koiList.push(placeKoi(idx))
+  }
+  yield
 
   // Delicate drifting autumn maple & ginkgo leaves (smaller and more natural).
   const leafCount = 174

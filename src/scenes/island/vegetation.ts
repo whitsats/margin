@@ -102,9 +102,10 @@ function flower(distant = false) {
   g.computeVertexNormals()
   return g
 }
-export function plant(scene: T.Scene, blocks: Obstacle[], land: T.PlaneGeometry, stone: T.Material) {
+export function* plant(scene: T.Scene, blocks: Obstacle[], land: T.PlaneGeometry, stone: T.Material) {
   const rnd = random(245)
   const treeRnd = random(2450)
+  yield
   const layered = new LeafLayers()
   const shade = new GroveShadows(ground)
   const treeCells = new Map<number, FoliageCell>()
@@ -154,9 +155,12 @@ export function plant(scene: T.Scene, blocks: Obstacle[], land: T.PlaneGeometry,
     [3, -44, 5, 1],
     [4.6, -45, 4, 1],
     [1, -43, 3, 1],
-  ])
+  ]) {
+    yield
     tree(x, z, h, !!n, true)
+  }
   for (let i = 0; i < 280; i++) {
+    if (i % 12 === 0) yield
     const x = rnd() * 118 - 42,
       z = rnd() * 145 - 74
     if (
@@ -170,11 +174,13 @@ export function plant(scene: T.Scene, blocks: Obstacle[], land: T.PlaneGeometry,
     tree(x, z, rnd() * 5.2 + 3, rnd() < 0.58, trailDistance(x, z) < 18)
   }
   for (let i = 0; i < 62; i++) {
+    if (i % 12 === 0) yield
     const x = 75 + 29 * rnd(),
       z = rnd() * 108 - 54
     if (shore(x, z) > 9) tree(x, z, rnd() * 4.6 + 3, rnd() < 0.5)
   }
   for (let i = 0; i < 2100; i++) {
+    if (i % 64 === 0) yield
     const x = rnd() * 180 - 65,
       z = rnd() * 162 - 81,
       d = shore(x, z)
@@ -198,6 +204,7 @@ export function plant(scene: T.Scene, blocks: Obstacle[], land: T.PlaneGeometry,
     }
   }
   for (let i = 0; i < 730; i++) {
+    if (i % 64 === 0) yield
     const x = rnd() * 114 - 43,
       z = rnd() * 138 - 68,
       d = trailDistance(x, z)
@@ -228,12 +235,20 @@ export function plant(scene: T.Scene, blocks: Obstacle[], land: T.PlaneGeometry,
     windLeanX: 0.18,
   })
   const clock = { value: 0 },
-    canopyMat = createBiomeCanopyMaterial(clock, 'temperate'),
+    canopyMat = yield* createBiomeCanopyMaterial(clock, 'temperate'),
     treeBark = createBarkMaterial()
+  yield
   shade.mount(scene, 'grove-shadows')
   layered.mount(scene, clock)
-  for (const batch of treeCells.values()) batch.finish(scene, treeBark, canopyMat)
-  for (const batch of cells.values()) batch.build(scene, true, stone)
+  yield
+  for (const batch of treeCells.values()) {
+    yield
+    batch.finish(scene, treeBark, canopyMat)
+  }
+  for (const batch of cells.values()) {
+    yield
+    batch.build(scene, true, stone)
+  }
   trailEdges(scene, 'island', clock, {
     ground,
     paths: [[pathX, -31, 28.8]],
@@ -260,6 +275,7 @@ export function plant(scene: T.Scene, blocks: Obstacle[], land: T.PlaneGeometry,
     flowers: T.InstancedMesh[] = []
   for (let i = 0; i < 7; i++)
     for (let j = 0; j < 7; j++) {
+      yield
       const x0 = -48 + i * 22,
         z0 = -77 + j * 22
       const mesh = new T.InstancedMesh(blade, grassMat, i < 3 ? 3300 : 1400)
@@ -294,6 +310,7 @@ export function plant(scene: T.Scene, blocks: Obstacle[], land: T.PlaneGeometry,
     simple = flower(true)
   const patches = new Map<number, { transform: T.Matrix4; shade: number }[]>()
   for (const shade of [0xfffbdf, 0xffcd22, 0xfffbea, 0xb8a2ff, 0xff8e48]) {
+    yield
     for (let i = 0; i < 165; i++) {
       let x = rnd() * 83 - 40,
         z = rnd() * 92 - 49

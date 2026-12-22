@@ -184,7 +184,7 @@ function makeWinterReedGeo() {
   return g
 }
 
-export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
+export function* makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
   const g = new T.PlaneGeometry(edge * 2, edge * 2, size - 1, size - 1)
   g.rotateX(-Math.PI / 2)
   const pos = g.attributes.position
@@ -200,6 +200,7 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
 
   const mask = new Float32Array(pos.count * 3)
   for (let i = 0; i < pos.count; i++) {
+    if (i % 4096 === 0) yield
     const x = pos.getX(i)
     const z = pos.getZ(i)
     const y = heights[i]
@@ -228,9 +229,10 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
   terrain.name = 'station-terrain'
   terrain.receiveShadow = true
   scene.add(terrain)
+  yield
 
   // Far-horizon jagged snow mountain ranges encircling the winter valley.
-  buildMountainRange(
+  yield* buildMountainRange(
     scene,
     [
       [-165, -135, 78, 151],
@@ -256,6 +258,7 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
     },
   )
 
+  yield
   const layered = new LeafLayers()
   const shade = new GroveShadows(ground)
   const cells = new Map<number, WinterCell>()
@@ -266,6 +269,7 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
   }
 
   // Hand-placed hero 3D-bough snow spruces framing the entry lane, station & east overlook knoll.
+  yield
   const heroTrees: [number, number, number][] = [
     [-13.2, 23.9, 8.4],
     [-14.8, 19, 9.8],
@@ -288,6 +292,7 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
     [21.5, -18.5, 9.0],
   ]
   for (const [x, z, h] of heroTrees) {
+    yield
     const y = ground(x, z)
     shadeFoot(g, x, z, 0.35 * h, 0.36)
     colliders.circle(x, z, 0.36 + h * 0.03)
@@ -296,6 +301,7 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
 
   // Expansive snow spruce forest across the ~170m mountain valley.
   for (let i = 0; i < 340; i++) {
+    if (i % 12 === 0) yield
     const x = (rand() - 0.5) * 185
     let z = (rand() - 0.5) * 185
     if (Math.abs(x - 4.6) < 6.4) continue
@@ -314,6 +320,7 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
 
   // Snow-dusted granite boulders across the valley slopes.
   for (let i = 0; i < 200; i++) {
+    if (i % 12 === 0) yield
     const x = (rand() - 0.5) * 116
     const z = (rand() - 0.5) * 124
     if (Math.abs(x - 4.6) < 4.4) continue
@@ -330,6 +337,7 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
   // Keep the layout independent of the seed that sets tree and boulder positions.
   const bushes = random(106)
   for (let i = 0; i < 96; i++) {
+    if (i % 12 === 0) yield
     const x = bushes() * 66 - 33,
       z = bushes() * 64 - 32
     if (
@@ -379,11 +387,17 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
   fenceBatch.build(scene, true)
 
   const clock = { value: 0 }
-  const snowCanopyMat = createBiomeCanopyMaterial(clock, 'winter')
+  yield
+  const snowCanopyMat = yield* createBiomeCanopyMaterial(clock, 'winter')
   const mat = createBarkMaterial()
+  yield
   shade.mount(scene, 'grove-shadows')
   layered.mount(scene, clock)
-  for (const batch of cells.values()) batch.finish(scene, mat, snowCanopyMat)
+  yield
+  for (const batch of cells.values()) {
+    yield
+    batch.finish(scene, mat, snowCanopyMat)
+  }
 
   // Dry golden winter sedge grass tufts poking organically through the snowdrifts.
   trailEdges(scene, 'station', clock, {

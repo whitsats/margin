@@ -68,7 +68,27 @@ button:disabled {
   z-index: 25;
 }
 #veil.active {
-  opacity: 0.72;
+  opacity: 0.29;
+}
+.places button.arriving {
+  position: relative;
+  overflow: hidden;
+  border-color: #ffefc5;
+  color: #fffef1;
+}
+.places button.arriving::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent, #fff0c548, transparent);
+  animation: passing-light 1.2s ease-in-out infinite;
+}
+@keyframes passing-light {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .places button.arriving::before { animation: none; }
 }
 #island {
   transition: opacity 0.85s;

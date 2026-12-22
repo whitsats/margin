@@ -201,7 +201,7 @@ function alpineFlower() {
   return g
 }
 
-export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, bank: CloudField) {
+export function* makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, bank: CloudField) {
   const g = new T.PlaneGeometry(edge * 2, edge * 2, size - 1, size - 1)
   g.rotateX(-Math.PI / 2)
   const pos = g.attributes.position
@@ -215,6 +215,7 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, bank
 
   const mask = new Float32Array(pos.count * 3)
   for (let i = 0; i < pos.count; i++) {
+    if (i % 4096 === 0) yield
     const x = pos.getX(i)
     const z = pos.getZ(i)
     const y = heights[i]
@@ -255,6 +256,7 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, bank
   terrain.name = 'highland-terrain'
   terrain.receiveShadow = true
   scene.add(terrain)
+  yield
 
   // Beveled mineral-washed worn flagstones winding across the sunlit highland ridge!
   buildOrganicStonePath(scene, {
@@ -295,6 +297,7 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, bank
   fenceBatch.build(scene, true)
 
   // Lush wind-sculpted alpine trees with alpha leaf-atlas canopies & smooth-normal rooted trunks!
+  yield
   const layered = new LeafLayers()
   const shade = new GroveShadows(ground)
   const cells = new Map<number, FoliageCell>()
@@ -304,6 +307,7 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, bank
     return cells.get(key)!
   }
 
+  yield
   const heroTrees: [number, number, number, 'broad' | 'pine'][] = [
     [-16.5, 22, 6.2, 'broad'],
     [-14.2, 16, 5.8, 'pine'],
@@ -321,6 +325,7 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, bank
     [18.5, 36, 7.2, 'pine'],
   ]
   for (const [tx, tz, h, kind] of heroTrees) {
+    yield
     const ty = ground(tx, tz)
     if (ty < 21) continue
     shadeFoot(g, tx, tz, 0.4 * h)
@@ -334,6 +339,7 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, bank
   const rockCols = [0x858a8c, 0x73797d, 0x999d99, 0x6c7276]
   const shrubCols = [0x4c8244, 0x629948, 0x7ead4b, 0x3f7341]
   for (let i = 0; i < 65; i++) {
+    if (i % 12 === 0) yield
     const x = (rand() - 0.5) * 98
     const z = (rand() - 0.5) * 105 + 4
     const y = ground(x, z)
@@ -357,6 +363,7 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, bank
 
   const rocks = new RockBatch()
   for (let i = 0; i < 290; i++) {
+    if (i % 12 === 0) yield
     const x = (rand() - 0.5) * 106
     const z = (rand() - 0.5) * 112 + 4
     const y = ground(x, z)
@@ -392,11 +399,17 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, bank
 
   const clock = { value: 0 }
   rocks.build(scene, true, stoneMaterial())
-  const canopyMat = createBiomeCanopyMaterial(clock, 'temperate')
+  yield
+  const canopyMat = yield* createBiomeCanopyMaterial(clock, 'temperate')
   const mat = createBarkMaterial()
+  yield
   shade.mount(scene, 'grove-shadows')
   layered.mount(scene, clock)
-  for (const batch of cells.values()) batch.finish(scene, mat, canopyMat)
+  yield
+  for (const batch of cells.values()) {
+    yield
+    batch.finish(scene, mat, canopyMat)
+  }
 
   // Expansive wind-swept alpine grass & 5-color wildflower clusters across the entire 120m meadow!
   trailEdges(scene, 'highland', clock, {
@@ -434,6 +447,7 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, bank
 
   const grassGroups: T.InstancedMesh[] = []
   for (let gx = -3; gx <= 3; gx++) {
+    yield
     for (let gz = -3; gz <= 3; gz++) {
       const x0 = gx * 18
       const z0 = gz * 18 + 4

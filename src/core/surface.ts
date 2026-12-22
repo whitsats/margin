@@ -98,6 +98,9 @@ export class CraftModel extends Model {
       else if (this.palette.plasters?.has(c)) kind = 6
       else if (this.palette.woods.has(c)) kind = axis
     }
+    // Plain curves between finished pieces otherwise turn these into sparse dictionaries.
+    while (this.finish.length < first / 3) this.finish.push(0)
+    while (this.grainCoords.length < first) this.grainCoords.push(0)
     for (let i = first; i < this.positions.length; i += 3) {
       this.finish[i / 3] = kind
       this.grainCoords[i] = this.positions[i]
@@ -237,14 +240,10 @@ export class CraftModel extends Model {
     }
     material.customProgramCacheKey = () => 'craft-surface-v3'
     const kinds = new Float32Array(this.positions.length / 3)
-    this.finish.forEach((kind, index) => {
-      kinds[index] = kind
-    })
+    kinds.set(this.finish)
     const mesh = this.build(parent, cast, material)
     const coords = new Float32Array(kinds.length * 3)
-    this.grainCoords.forEach((value, i) => {
-      coords[i] = value
-    })
+    coords.set(this.grainCoords)
     this.grainCoords.length = 0
     mesh.geometry.setAttribute('pieceSpace', new T.BufferAttribute(coords, 3))
     mesh.geometry.setAttribute('pieceKind', new T.BufferAttribute(kinds, 1))

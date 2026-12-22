@@ -35,7 +35,7 @@ export class Facilities {
   private doorAngle = 0
   private page = 0
 
-  constructor(scene: Scene) {
+  static *build(scene: Scene) {
     const wood = new CraftModel({
       woods: new Set([oak, pine, bark, 0xba7951, 0xc18059, 0xb4744a, 0xc78049, 0x3d7570, 0x326761, 0x53877b]),
       stones: new Set([0xa48a74, 0x796863, 0x988e81, 0x8c7763]),
@@ -44,11 +44,13 @@ export class Facilities {
     })
     const lamp = new Model(true),
       bulbs = new Model(true)
-    this.door = buildCabin(wood, lamp).build(scene)
-    this.door.position.set(...hinge)
+    const door = (yield* buildCabin(wood, lamp)).build(scene)
+    door.position.set(...hinge)
+    yield
     const shade = new ContactShadows()
-    const lights = buildOutdoors(wood, bulbs, shade)
+    const lights = yield* buildOutdoors(wood, bulbs, shade)
     writingStool(wood, shade, letterDesk)
+    yield
     wood.mount(scene)
     const boards = 11.549
     shade.foot([-8, 11.5, 1.58], 3.33, 3.05, 0.38, 0.51)
@@ -73,6 +75,11 @@ export class Facilities {
     print(scene, 'harbour', [cabin[0], cabin[1] + 1.793, cabin[2] - 2.237], 0.95, 0.588)
     print(scene, 'letter', [cabin[0] + 0.115, cabin[1] + 0.849, cabin[2] - 1.715], 0.384, 0.451, -0.146, true)
     lamp.build(scene, false, new MeshBasicMaterial({ vertexColors: true, toneMapped: false }))
+    return new Facilities(scene, door, bulbs, lights)
+  }
+
+  private constructor(scene: Scene, door: Mesh, bulbs: Model, lights: number[]) {
+    this.door = door
     this.lamp.position.set(-8.742, 12.77, -0.81)
     scene.add(this.lamp)
     this.animateFire = fireEffects(scene, this.fire, bulbs, lights)

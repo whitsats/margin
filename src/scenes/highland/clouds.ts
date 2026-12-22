@@ -86,13 +86,14 @@ void main() {
   #include <colorspace_fragment>
 }`
 
-function ridgeGeometry(layer: number) {
+function* ridgeGeometry(layer: number) {
   const noise = ridgeProfile(23 + layer * 287)
   const positions: number[] = [],
     indices: number[] = []
   const columns = [720, 1248, 1184][layer],
     rows = [19, 28, 24][layer]
   for (let j = 0; j <= rows; j++) {
+    if (j % 8 === 0) yield
     const t = j / rows,
       foot = 1 - t
     for (let i = 0; i < columns; i++) {
@@ -141,7 +142,7 @@ function ridgeGeometry(layer: number) {
   return geometry
 }
 
-function distantPeaks(scene: T.Scene, sky: SkyController, light: T.Color, shade: T.Color, bank: CloudField) {
+function* distantPeaks(scene: T.Scene, sky: SkyController, light: T.Color, shade: T.Color, bank: CloudField) {
   const material = new T.ShaderMaterial({
     uniforms: {
       ...bank,
@@ -167,15 +168,15 @@ function distantPeaks(scene: T.Scene, sky: SkyController, light: T.Color, shade:
   group.name = 'alpine-ridges'
   // Blend the submerged bases back-to-front over the cloud sea.
   for (let layer = 2; layer >= 0; layer--) {
-    const mesh = new T.Mesh(ridgeGeometry(layer), material)
+    const mesh = new T.Mesh(yield* ridgeGeometry(layer), material)
     mesh.renderOrder = -3 - layer
     group.add(mesh)
   }
   scene.add(group)
 }
 
-export function createCloudSeaAndPeaks(scene: T.Scene, sky: SkyController) {
-  const bank = { bankMap: { value: billows() }, bankClock: sky.timeUniform }
+export function* createCloudSeaAndPeaks(scene: T.Scene, sky: SkyController) {
+  const bank = { bankMap: { value: yield* billows() }, bankClock: sky.timeUniform }
   const topVals = [0xf6f5ec, 0xffd39f, 0x657fae].map((c) =>
     new T.Color(c).convertLinearToSRGB(),
   ) as Triple<T.Color>
@@ -208,7 +209,7 @@ export function createCloudSeaAndPeaks(scene: T.Scene, sky: SkyController) {
   cloudSea.name = 'cloud-sea'
   scene.add(cloudSea)
 
-  distantPeaks(scene, sky, topColor, shadeColor, bank)
+  yield* distantPeaks(scene, sky, topColor, shadeColor, bank)
   return {
     bank,
     update() {

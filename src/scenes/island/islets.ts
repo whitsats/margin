@@ -5,7 +5,7 @@ import { random } from '../../core/shapes'
 
 // The old stacks used a single cone per distant tree. Build their coastline,
 // ledges and crown together, sampling the same surface for each pine root.
-export function offshore(scene: T.Scene, stacks: number[][], leaves: T.Material, stone: T.MeshLambertMaterial) {
+export function* offshore(scene: T.Scene, stacks: number[][], leaves: T.Material, stone: T.MeshLambertMaterial) {
   const foliage = new FoliageCell(885)
   const rnd = random(501)
   const plants = new Model(true)
@@ -15,7 +15,8 @@ export function offshore(scene: T.Scene, stacks: number[][], leaves: T.Material,
   const tone = new T.Color(),
     mineral = new T.Color(0x384d56),
     meadow = new T.Color(0x557b44)
-  stacks.forEach(([x, z, r, h], id) => {
+  for (const [id, [x, z, r, h]] of stacks.entries()) {
+    yield
     const start = positions.length / 3
     const sides = id === 0 ? 104 : 80,
       rows = id === 0 ? 27 : 22
@@ -110,7 +111,8 @@ export function offshore(scene: T.Scene, stacks: number[][], leaves: T.Material,
         }
       }
     }
-  })
+  }
+  yield
   const g = new T.BufferGeometry()
   g.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
   g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))

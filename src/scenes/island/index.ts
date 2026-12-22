@@ -1,7 +1,7 @@
 import { withinTerrain } from '../../core/extent'
 import * as T from 'three'
 import { disposeScene } from '../../core/dispose'
-import { silentAudioFrame, type SceneDescriptor, type SceneInstance } from '../../core/scene'
+import { staged, silentAudioFrame, type SceneDescriptor, type SceneInstance } from '../../core/scene'
 import { seascape } from './coast'
 import { seaSpring } from './cascade'
 import { Facilities } from './facilities'
@@ -18,22 +18,34 @@ import { easelWalk } from '../walks'
 export { Facilities } from './facilities'
 export { floor, pathX } from './terrain'
 
-export function createIslandScene(scene: T.Scene): SceneInstance & {
+export const createIslandScene = staged(buildIslandScene)
+
+function* buildIslandScene(scene: T.Scene): Generator<void, SceneInstance & {
   worldBlocked(x: number, z: number): boolean
   items: Facilities
-} {
+}> {
   const obstacles: Obstacle[] = []
   const sky = islandAtmosphere(scene)
+  yield
   const stone = stoneMaterial()
-  const land = makeTerrain(scene, stone.map!)
-  const landmarks = makeLandmarks(scene, obstacles)
+  yield
+  const land = yield* makeTerrain(scene, stone.map!)
+  yield
+  const landmarks = yield* makeLandmarks(scene, obstacles)
+  yield
   const cascade = seaSpring(scene, stone)
   makeSeaArch(scene, stone)
-  const plants = plant(scene, obstacles, land, stone)
-  const coast = seascape(scene, plants.canopyMat, stone)
-  sky.addSea(stone, coast.moorings)
-  const items = new Facilities(scene)
+  yield
+  const plants = yield* plant(scene, obstacles, land, stone)
+  yield
+  const coast = yield* seascape(scene, plants.canopyMat, stone)
+  yield
+  yield* sky.addSea(stone, coast.moorings)
+  yield
+  const items = yield* Facilities.build(scene)
+  yield
   const trip = addSeaTrip(scene, items.interactions, sky.wake)
+  yield
   const flutter = buildEasel(scene, obstacles, items.interactions)
 
   const worldBlocked = (x: number, z: number) => {

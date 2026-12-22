@@ -55,7 +55,7 @@ function buildBambooFence(m: Model, colliders: ColliderSet, pts: [number, number
   }
 }
 
-export function buildCourtyardArchitecture(scene: T.Scene, colliders: ColliderSet) {
+export function* buildCourtyardArchitecture(scene: T.Scene, colliders: ColliderSet) {
   const m = new GardenModel()
   const shade = new ContactShadows()
   const teaSteam = steam(scene, [
@@ -85,6 +85,7 @@ export function buildCourtyardArchitecture(scene: T.Scene, colliders: ColliderSe
     [13.2, 19.6],
   ])
 
+  yield
   // 2. Traditional Mountain Gate (山门) at z = 21.5, with mortise beams, tile rows & plaque.
   const gateY = ground(0, 21.5)
   m.at([0, gateY, 21.5], 0, () => {
@@ -141,6 +142,7 @@ export function buildCourtyardArchitecture(scene: T.Scene, colliders: ColliderSe
     for (const sx of [-4.05, 4.05]) m.box(tileRib, [sx, 4.98, 0], [0.2, 0.26, 0.2])
   })
 
+  yield
   // 3. Arched Timber Footbridge spanning the pond (z: -7.4..4.7) with tight handrail colliders.
   print(scene, 'gate', [0, gateY + 3.52, 21.764], 1.01, 0.372)
   const planks = 36
@@ -220,6 +222,7 @@ export function buildCourtyardArchitecture(scene: T.Scene, colliders: ColliderSe
       )
   }
 
+  yield
   // 4. Open-air Hip-and-Gable Tea Pavilion (悬山茶亭) at (0, 4.28, -12.3).
   m.at([0, 4.28, -12.3], 0, () => {
     // Stone plinth + warm veranda planks.
@@ -448,6 +451,7 @@ export function buildCourtyardArchitecture(scene: T.Scene, colliders: ColliderSe
     colliders.box(seat.position[0], seat.position[2], 0.98, 0.34, seat.yaw)
   }
 
+  yield
   // 5. Bamboo Shishi-Odoshi Water Basin (惊鹿水钵) on the west pond shore [-10.2, y, 0.4].
   const basinX = -10.2
   const basinZ = 0.4
@@ -515,6 +519,7 @@ export function buildCourtyardArchitecture(scene: T.Scene, colliders: ColliderSe
   rm.build(rocker, true)
   scene.add(rocker)
 
+  yield
   // 6. Carved mossy stone lanterns (石灯笼) with tight colliders.
   const lanternPositions: [number, number, boolean][] = [
     [2.45, 5.25, true],
@@ -530,6 +535,7 @@ export function buildCourtyardArchitecture(scene: T.Scene, colliders: ColliderSe
     [21.08, -1.91, true],
   ]
   for (const [lx, lz, addLight] of lanternPositions) {
+    yield
     const ly = ground(lx, lz)
     shade.foot([lx, ly, lz], 0.487, 0.487, 0.41, 0.56, 0, true, ground)
     m.at([lx, ly, lz], 0, () => {
@@ -629,6 +635,7 @@ export function buildCourtyardArchitecture(scene: T.Scene, colliders: ColliderSe
   scene.add(pavLight)
   haloCoords.push(0, 6.74, -12.3)
 
+  yield
   // 7. Animated Hanging Glass Wind Chime under the south-east pavilion eave.
   const chimePivot = new T.Group()
   chimePivot.position.set(windChimePos[0], windChimePos[1] + 1.22, windChimePos[2])
@@ -737,6 +744,7 @@ export function buildCourtyardArchitecture(scene: T.Scene, colliders: ColliderSe
   haloCoords.push(...windNotes.lamp)
   const glowMat = new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false })
   const halos = haloDots(haloCoords, 1.85, 0xffa642)
+  yield
   m.mount(scene)
   shade.mount(scene)
   glow.build(scene, false, glowMat)

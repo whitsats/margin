@@ -52,7 +52,7 @@ type Palette = {
 
 // A single continuous range. Each summit has a different shoulder, saddle
 // and depth, so neighbouring peaks meet without overlapping sheets.
-export function buildMountainRange(scene: T.Scene, clusters: Summit[], palette: Palette) {
+export function* buildMountainRange(scene: T.Scene, clusters: Summit[], palette: Palette) {
   const { base, mid, cap, baseY, seed, snowy, grain } = palette
   const noise = ridgeProfile(seed)
   const cols = snowy ? 1360 : 920,
@@ -74,6 +74,7 @@ export function buildMountainRange(scene: T.Scene, clusters: Summit[], palette: 
     slope = new T.Color(mid),
     crest = new T.Color(cap)
   for (let j = 0; j <= rows; j++) {
+    if (j % 8 === 0) yield
     const t = j / rows
     const low = 1 - t
     for (let i = 0; i < cols; i++) {

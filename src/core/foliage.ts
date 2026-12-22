@@ -61,10 +61,10 @@ export function createBarkMaterial() {
   return mat
 }
 
-export function createBiomeCanopyMaterial(clock: { value: number }, kind: BiomeAtlasKind = 'temperate') {
+export function* createBiomeCanopyMaterial(clock: { value: number }, kind: BiomeAtlasKind = 'temperate') {
   const mat = new T.MeshLambertMaterial({
     vertexColors: true,
-    map: buildBiomeLeafAtlas(kind),
+    map: yield* buildBiomeLeafAtlas(kind),
     alphaTest: 0.29,
     alphaToCoverage: true,
     side: T.DoubleSide,

@@ -1,6 +1,8 @@
 import * as T from 'three'
 import { random, smooth } from './shapes'
 
+let shared: T.DataTexture | undefined
+
 export type Spray = 'oak' | 'maple' | 'ginkgo' | 'bamboo' | 'fir' | 'snow'
 
 // Full-size individual leaves for the last few metres of a walk. These
@@ -9,6 +11,7 @@ const tileSize = 256
 export const tile: Record<Spray, number> = { oak: 0, maple: 1, ginkgo: 2, bamboo: 3, fir: 4, snow: 4 }
 export const solid = 5
 export function leafInk() {
+  if (shared) return shared
   const width = tileSize * 3,
     height = tileSize * 2
   const pixels = new Uint8ClampedArray(width * height * 4)
@@ -113,5 +116,7 @@ export function leafInk() {
   texture.anisotropy = 4
   texture.generateMipmaps = true
   texture.needsUpdate = true
+  texture.userData.shared = true
+  shared = texture
   return texture
 }

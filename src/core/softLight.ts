@@ -1,6 +1,7 @@
 import { atmosphere } from './atmosphere'
 import { windField } from './skyShader'
 import * as T from 'three'
+import { buildInSlices } from './scene'
 
 // Use the depth from the scene pass. The second pass is a single triangle at
 // half resolution, independent of how many leaves or props are on screen.
@@ -176,7 +177,7 @@ export function softLight(renderer: T.WebGLRenderer) {
   }
   const lighting = pass(indirect),
     composite = pass(finish)
-  return (scene: T.Scene, camera: T.PerspectiveCamera) => {
+  function draw(scene: T.Scene, camera: T.PerspectiveCamera) {
     renderer.getDrawingBufferSize(size)
     if (size.x < 2 || size.y < 2 || renderer.capabilities.maxSamples < 2) {
       renderer.render(scene, camera)
@@ -208,4 +209,30 @@ export function softLight(renderer: T.WebGLRenderer) {
     renderer.render(composite, screenCamera)
     return target
   }
+
+  async function prepare(scene: T.Scene, camera: T.PerspectiveCamera, signal: AbortSignal) {
+    // Compile for the same output colour space and tone mapping as the scene pass.
+    const previous = renderer.getRenderTarget()
+    const first = renderer.info.programs?.length ?? 0
+    let compiled
+    try {
+      if (renderer.capabilities.maxSamples >= 2) renderer.setRenderTarget(target)
+      compiled = renderer.compileAsync(scene, camera)
+    } finally {
+      renderer.setRenderTarget(previous)
+    }
+    const added = renderer.info.programs?.slice(first) ?? []
+    await compiled
+    signal.throwIfAborted()
+    // Three defers the uniform and attribute lookups to first use. Doing those
+    // queries between draws forces the GPU to finish each preceding batch.
+    function* warmPrograms() {
+      for (const program of added) {
+        program.getUniforms()
+        yield
+      }
+    }
+    if (added.length) await buildInSlices(warmPrograms(), signal)
+  }
+  return Object.assign(draw, { prepare })
 }

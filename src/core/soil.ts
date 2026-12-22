@@ -2,11 +2,14 @@ import * as T from 'three'
 import { alpineSurface } from './mountains'
 import { mix, random, smooth } from './shapes'
 
+let shared: T.DataTexture | undefined
+
 export type Biome = 'island' | 'courtyard' | 'highland' | 'station'
 
 // Seamless, linear data. Red holds the broad wash, green fine stems,
 // blue the relief of small stones, and alpha their rounded silhouettes.
 function grainMap() {
+  if (shared) return shared
   const n = 512
   const rng = random(385)
   const rand = Float32Array.from({ length: n * n }, rng)
@@ -82,6 +85,8 @@ function grainMap() {
   tex.anisotropy = 4
   tex.generateMipmaps = true
   tex.needsUpdate = true
+  tex.userData.shared = true
+  shared = tex
   return tex
 }
 
@@ -136,7 +141,7 @@ export function groundMaterial(g: T.PlaneGeometry, biome: Biome, mask: Float32Ar
   const mat = new T.MeshLambertMaterial({ vertexColors: true, map: grainMap() })
   const coast = biome === 'island'
   mat.customProgramCacheKey = () => 'earth-' + biome
-  mat.onBeforeCompile = (shader) => {
+  mat.onBeforeCompile = (shader, renderer) => {
     if (grain) shader.uniforms.strata = { value: grain }
     const header = 'varying vec3 earth,bands;\n'
     shader.vertexShader =
@@ -206,10 +211,15 @@ export function groundMaterial(g: T.PlaneGeometry, biome: Biome, mask: Float32Ar
       )
     // The opaque offscreen colour buffer has a spare alpha channel. Mark
     // ground fragments so the contact pass can distinguish props from slopes.
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <dithering_fragment>',
-      '#include <dithering_fragment>\n gl_FragColor.a = 0.;',
-    )
+    // The transparent cloud rim shares this shader and needs its real opacity.
+    if (renderer.capabilities.maxSamples >= 2)
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        `#include <dithering_fragment>
+        #ifdef OPAQUE
+          gl_FragColor.a = 0.;
+        #endif`,
+      )
     if (biome === 'station')
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <color_fragment>',

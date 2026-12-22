@@ -6,7 +6,7 @@ import { ColliderSet } from '../../core/craft'
 import { disposeScene } from '../../core/dispose'
 import { InteractionList } from '../../core/interact'
 import { deskActions } from '../../core/desk'
-import { eyeHeight, silentAudioFrame, type Action, type SceneDescriptor, type SceneInstance } from '../../core/scene'
+import { eyeHeight, staged, silentAudioFrame, type Action, type SceneDescriptor, type SceneInstance } from '../../core/scene'
 import { createCloudSeaAndPeaks } from './clouds'
 import { buildPicnic, kiteTarget } from './picnic'
 import { buildPinwheels, pinwheelPoint } from './pinwheels'
@@ -35,9 +35,11 @@ const weatherLogs = [
   '入夜后云面泛着月光，\n星星近得好像伸手就能碰到。',
 ]
 
-export function createHighlandScene(scene: T.Scene): SceneInstance & {
+export const createHighlandScene = staged(buildHighlandScene)
+
+function* buildHighlandScene(scene: T.Scene): Generator<void, SceneInstance & {
   beaconLit: () => boolean
-} {
+}> {
   const colliders = new ColliderSet()
   const sky = createAtmosphere(scene, {
     times: ['晴空云海', '霞光金顶', '星夜云潮'],
@@ -64,9 +66,12 @@ export function createHighlandScene(scene: T.Scene): SceneInstance & {
     noiseSeed: 127,
   })
 
-  const clouds = createCloudSeaAndPeaks(scene, sky)
-  const meadow = makeHighlandTerrain(scene, colliders, clouds.bank)
-  const arch = buildHighlandStructures(scene, colliders)
+  yield
+  const clouds = yield* createCloudSeaAndPeaks(scene, sky)
+  yield
+  const meadow = yield* makeHighlandTerrain(scene, colliders, clouds.bank)
+  yield
+  const arch = yield* buildHighlandStructures(scene, colliders)
 
   let beaconLit = true
   let doorAngle = 0
@@ -79,10 +84,14 @@ export function createHighlandScene(scene: T.Scene): SceneInstance & {
 
   const inside = (eye: T.Vector3) => inObservatory(eye.x, eye.z)
   const interactions = new InteractionList()
-  const animatePicnic = buildPicnic(scene, colliders, interactions)
+  yield
+  const animatePicnic = yield* buildPicnic(scene, colliders, interactions)
+  yield
   const spin = buildPinwheels(scene, colliders, interactions)
+  yield
   const eagles = flights(scene, false)
-  const balloons = balloonFlight(scene)
+  yield
+  const balloons = yield* balloonFlight.steps(scene)
   const nearBalloon = balloons.near.position
 
   interactions.add(

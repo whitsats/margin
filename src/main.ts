@@ -3,7 +3,8 @@ import * as T from 'three'
 import { Soundscape } from './audio'
 import { FilmCamera } from './camera'
 import { fitViewport, scopeLens } from './camera/framing'
-import type { SceneDescriptor, SceneInstance } from './core/scene'
+import { disposeScene } from './core/dispose'
+import { buildInSlices, type SceneDescriptor, type SceneInstance } from './core/scene'
 import { Walker } from './player'
 import { ViewMotion } from './player/viewMotion'
 import { findScene, scenes } from './scenes'
@@ -39,7 +40,7 @@ function updateUrlScene(id: string) {
 }
 
 function start() {
-  const scene = new T.Scene()
+  let scene = new T.Scene()
   const camera = new T.PerspectiveCamera(67, innerWidth / innerHeight, 0.045, 630)
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -51,6 +52,19 @@ function start() {
   renderer.shadowMap.type = T.PCFSoftShadowMap
   renderer.shadowMap.autoUpdate = false
   const drawView = softLight(renderer)
+  const gl = renderer.getContext() as WebGL2RenderingContext
+  let previewFrame: WebGLSync | null = null
+  let revealAfterDraw = false
+
+  // Let the GPU finish the previous view while the CPU builds the next one.
+  // A zero timeout keeps the menu responsive even when the GPU is behind.
+  function previewBusy() {
+    if (!previewFrame) return false
+    if (gl.clientWaitSync(previewFrame, 0, 0) === gl.TIMEOUT_EXPIRED) return true
+    gl.deleteSync(previewFrame)
+    previewFrame = null
+    return false
+  }
 
   const audio = new Soundscape()
   let currentDescriptor = readInitialScene()
@@ -96,8 +110,8 @@ function start() {
     flowing = true,
     shutter = false,
     exposing = false,
-    dragHint = false,
-    switching = false
+    dragHint = false
+  let switching: { dest: SceneDescriptor; controller: AbortController } | undefined
   let filmFov = 57,
     scopeFov = 34,
     clock = 0
@@ -176,11 +190,12 @@ function start() {
     }
   }
 
-  function applySceneSwap(desc: SceneDescriptor, enterWalk: boolean) {
+  function applySceneSwap(desc: SceneDescriptor, enterWalk: boolean, world: T.Scene, instance: SceneInstance) {
     player.stand()
     activeScene.dispose()
     currentDescriptor = desc
-    activeScene = desc.create(scene)
+    scene = world
+    activeScene = instance
     activeScene.setTimeFlow(flowing && enterWalk)
     audio.setAmbient(activeScene.ambient)
     player.setTerrain(activeScene.terrain)
@@ -200,28 +215,63 @@ function start() {
     }
   }
 
-  function switchScene(desc: SceneDescriptor, enterWalk: boolean) {
-    if (switching) return
-    if (desc.id === currentDescriptor.id) {
+  function loading(dest?: SceneDescriptor) {
+    enter.disabled = !!dest || first
+    veil.classList.toggle('active', !!dest)
+    for (const nav of [placesNav, pausePlaces]) {
+      nav.setAttribute('aria-busy', String(!!dest))
+      for (const button of nav.querySelectorAll('button')) {
+        button.classList.toggle('arriving', button.dataset.scene === dest?.id)
+      }
+    }
+  }
+
+  function cancelSwitch() {
+    if (!switching) return
+    switching.controller.abort()
+    switching = undefined
+    loading()
+  }
+
+  async function switchScene(desc: SceneDescriptor, enterWalk: boolean) {
+    if (switching?.dest === desc) return
+    if (desc === currentDescriptor) {
+      cancelSwitch()
       if (enterWalk) show('walk')
       return
     }
-    if (reduced) {
-      applySceneSwap(desc, enterWalk)
-      return
-    }
-    switching = true
-    veil.classList.add('active')
-    window.setTimeout(() => {
-      try {
-        applySceneSwap(desc, enterWalk)
-      } finally {
-        requestAnimationFrame(() => {
-          veil.classList.remove('active')
-          switching = false
-        })
+    switching?.controller.abort()
+    const controller = new AbortController()
+    switching = { dest: desc, controller }
+    loading(desc)
+    // Keep the last rendered frame and its world intact until the replacement is complete.
+    const world = new T.Scene()
+    let instance: SceneInstance | undefined
+    try {
+      instance = await buildInSlices(desc.create.steps(world), controller.signal)
+      while (previewBusy()) {
+        await new Promise(requestAnimationFrame)
+        controller.signal.throwIfAborted()
       }
-    }, 220)
+      await drawView.prepare(world, camera, controller.signal)
+      controller.signal.throwIfAborted()
+      applySceneSwap(desc, enterWalk, world, instance)
+    } catch (error) {
+      if (scene !== world) {
+        if (instance) instance.dispose()
+        else disposeScene(world)
+      }
+      if (!controller.signal.aborted) {
+        console.error(error)
+        announce('场景未能载入，请重试')
+      }
+    } finally {
+      if (switching?.controller === controller) {
+        switching = undefined
+        if (scene === world) revealAfterDraw = true
+        else loading()
+      }
+    }
   }
 
   function lock() {
@@ -252,6 +302,10 @@ function start() {
   function show(next: Screen, requestLock = true) {
     const previous = screen
     screen = next
+    if (previewFrame) {
+      gl.deleteSync(previewFrame)
+      previewFrame = null
+    }
     player.clear()
     shutter = false
     if (previous === 'intro') {
@@ -337,6 +391,10 @@ function start() {
   }
   function command(code: string) {
     const esc = code === 'Escape'
+    if (switching) {
+      if (esc) cancelSwitch()
+      return
+    }
     if (screen === 'intro') return
     if (esc && escapeInteraction()) return
     if (screen === 'album') {
@@ -400,7 +458,10 @@ function start() {
     show('walk')
     if (!dragHint) announce(touch ? '左侧移动，右侧滑动环顾' : 'WASD 漫步　·　移动鼠标环顾')
   }
-  get('#resume').onclick = () => show('walk')
+  get('#resume').onclick = () => {
+    cancelSwitch()
+    show('walk')
+  }
   const flow = get<HTMLButtonElement>('#flow')
   flow.onclick = () => {
     flowing = !flowing
@@ -410,6 +471,7 @@ function start() {
     announce(flowing ? '天色慢慢流转，两小时走过一昼夜' : '留住这一刻的光')
   }
   returnBtn.onclick = () => {
+    cancelSwitch()
     player.reset()
     photo = false
     show('walk')
@@ -488,10 +550,16 @@ function start() {
   let prev = performance.now(),
     first = true
   function draw(now: number) {
+    if (screen === 'intro' && previewBusy()) return
     const dt = T.MathUtils.clamp((now - prev) * 0.001, 0, 0.16)
     prev = now
+    if (switching) return
     if (screen === 'pause' || screen === 'album') {
       if (changed) drawView(scene, camera)
+      if (revealAfterDraw) {
+        revealAfterDraw = false
+        loading()
+      }
       changed = false
       return
     }
@@ -550,6 +618,11 @@ function start() {
     }
     changed = false
     const frame = drawView(scene, camera)
+    if (screen === 'intro') previewFrame = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+    if (revealAfterDraw) {
+      revealAfterDraw = false
+      loading()
+    }
     if (!overlay.hidden) updateKeys(now, frame)
     if (shutter) {
       shutter = false

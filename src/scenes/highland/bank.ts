@@ -1,9 +1,12 @@
 import * as T from 'three'
 import { random } from '../../core/shapes'
 
+let cached: T.DataTexture | undefined
+
 // Bake a periodic height field once. Each scale is a soft union of overlapping
 // lobes. The two slope channels keep the lighting independent of mesh density.
-export function billows() {
+export function* billows() {
+  if (cached) return cached
   const rnd = random(977)
   const size = 512
   const at = (x: number, y: number) => (x & (size - 1)) + (y & (size - 1)) * size
@@ -32,10 +35,15 @@ export function billows() {
     // Soften the intersections at the bottom of each bank.
     for (let j = 0; j < field.length; j++) field[j] += gain * layer[j] ** 1.6
   }
+  yield
   scatter(58, 0.54)
+  yield
   scatter(24, 0.27)
+  yield
   scatter(10, 0.13)
+  yield
   scatter(4, 0.06)
+  yield
   const data = new Uint8ClampedArray(4 * field.length)
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) {
@@ -51,6 +59,8 @@ export function billows() {
   tex.minFilter = T.LinearMipmapLinearFilter
   tex.magFilter = T.LinearFilter
   tex.needsUpdate = true
+  tex.userData.shared = true
+  cached = tex
   return tex
 }
 

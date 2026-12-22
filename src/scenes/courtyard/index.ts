@@ -4,7 +4,7 @@ import { createAtmosphere } from '../../core/atmosphere'
 import { ColliderSet } from '../../core/craft'
 import { disposeScene } from '../../core/dispose'
 import { InteractionList } from '../../core/interact'
-import { eyeHeight, silentAudioFrame, type Action, type SceneDescriptor, type SceneInstance } from '../../core/scene'
+import { eyeHeight, staged, silentAudioFrame, type Action, type SceneDescriptor, type SceneInstance } from '../../core/scene'
 import { feedTrayPos, feedingSpot } from './feeding'
 import { windNotesPos } from './windNotes'
 import {
@@ -39,9 +39,11 @@ const autumnNotes = [
   '不必赶路，\n这一池锦鲤已经游了整个秋天。',
 ]
 
-export function createCourtyardScene(scene: T.Scene): SceneInstance & {
+export const createCourtyardScene = staged(buildCourtyardScene)
+
+function* buildCourtyardScene(scene: T.Scene): Generator<void, SceneInstance & {
   lanternsLit: () => boolean
-} {
+}> {
   const colliders = new ColliderSet()
   const sky = createAtmosphere(scene, {
     times: ['朗秋午后', '晚霞染枫', '静夜庭灯'],
@@ -67,9 +69,12 @@ export function createCourtyardScene(scene: T.Scene): SceneInstance & {
     noiseSeed: 109,
   })
 
-  const flora = makeCourtyardTerrain(scene, colliders)
-  const pond = createPondAndLeaves(scene, sky, flora.stones)
-  const arch = buildCourtyardArchitecture(scene, colliders)
+  yield
+  const flora = yield* makeCourtyardTerrain(scene, colliders)
+  yield
+  const pond = yield* createPondAndLeaves(scene, sky, flora.stones)
+  yield
+  const arch = yield* buildCourtyardArchitecture(scene, colliders)
 
   let lanternsLit = true
   let page = 0
@@ -79,6 +84,7 @@ export function createCourtyardScene(scene: T.Scene): SceneInstance & {
   const pondCenter = new T.Vector3(0, 3.6, -2.5)
 
   const interactions = new InteractionList()
+  yield
   const updateMill = buildMill(scene, colliders, interactions)
   for (const [x, z] of arch.pillars) interactions.pillar(x, z, 4.28, 7.58, 0.155)
   for (const [x, z] of arch.lanternPositions) {

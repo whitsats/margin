@@ -12,7 +12,7 @@ const server = await createServer({
 after(() => server.close())
 
 const { Walker } = await server.ssrLoadModule('/src/player/index.ts')
-const { eyeHeight } = await server.ssrLoadModule('/src/core/scene.ts')
+const { eyeHeight, buildInSlices, staged } = await server.ssrLoadModule('/src/core/scene.ts')
 const {
   createStationScene,
   pathX: stationPathX,
@@ -58,6 +58,28 @@ const { random } = await server.ssrLoadModule('/src/core/shapes.ts')
 const { LeafLayers } = await server.ssrLoadModule('/src/core/leafLayers.ts')
 const { ContactShadows, offsetPoint } = await server.ssrLoadModule('/src/core/shade.ts')
 const { disposeScene } = await server.ssrLoadModule('/src/core/dispose.ts')
+
+test('分批建景与直接建景结果一致，取消后不再生成旧场景', async (t) => {
+  const frame = globalThis.requestAnimationFrame
+  globalThis.requestAnimationFrame = (f) => setTimeout(f, 0)
+  t.after(() => {
+    if (frame) globalThis.requestAnimationFrame = frame
+    else delete globalThis.requestAnimationFrame
+  })
+  const make = staged(function* (scene) {
+    scene.name += '山'
+    yield
+    scene.name += '海'
+    return scene.name
+  })
+  const replacement = new AbortController()
+  assert.equal(await buildInSlices(make.steps(new Scene()), replacement.signal), make(new Scene()))
+  const old = new Scene()
+  const cancelled = buildInSlices(make.steps(old), replacement.signal)
+  replacement.abort()
+  await assert.rejects(cancelled, {name: 'AbortError'})
+  assert.equal(old.name, '')
+})
 
 test('近处的叶片有弯曲的叶面，转身和变焦会更新可见枝叶，换景会释放缓冲', () => {
   const scene = new Scene()

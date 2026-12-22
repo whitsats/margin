@@ -1,3 +1,4 @@
+import { staged } from '../../core/scene'
 import { ContactShadows } from '../../core/shade'
 import * as T from 'three'
 import { haloDots } from '../../core/halo'
@@ -45,7 +46,9 @@ function tunnelShade(mat: T.Material) {
   }
 }
 
-export function createNightTrain(scene: T.Scene) {
+export const createNightTrain = staged(assembleTrain)
+
+function* assembleTrain(scene: T.Scene) {
   const group = new T.Group()
   group.name = 'snow-train'
   const body = new Coach(),
@@ -58,19 +61,23 @@ export function createNightTrain(scene: T.Scene) {
   const bed = 2 - railTop
   const shade = new ContactShadows()
   for (let i = -1; i <= 1; i++) {
+    yield
     const cz = i * pitch
     shade.add([0, bed, cz], 1.76, 7.9, 0.49)
     for (const sign of [-1, 1]) shade.add([0, bed, cz + sign * 3.954], 1.44, 1.56, 0.57)
     shell(body, cz)
     passengerWall(body, glass, cz, i + 1)
+    yield
     saloon(inside, lights, cz, i + 1)
     if (i < 1) gangway(body, cz + pitch / 2)
     for (const s of [-1, 1]) body.box(0xe4af5b, [s * 1.389, 1.283, cz], [0.033, 0.23, 0.836])
   }
+  yield
   for (const end of [-1, 1]) cab(body, glass, inside, lights, end)
   shade.mount(group, 'train-shadows')
   collector(body)
   plates(group)
+  yield
   body.build(group).name = 'carriage-shell'
   const warmth = warmPanels(inside, group)
   const nightGlass = glass.install(group)

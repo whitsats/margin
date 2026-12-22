@@ -34,13 +34,17 @@ function windowBay(m: Model, width: number, flowerBox = false) {
   plantWindow(m)
 }
 
-function shell(m: Model) {
-  m.box(bark, [0, -0.046, 0.58], [6.66, 0.14, 6.1])
-  for (let j = 0; j < 23; j++) {
-    m.box([0xba7951, 0xc18059, 0xb4744a][j % 3], [0, 0.034, -2.28 + j * 0.26], [6.6, 0.03, 0.255])
-  }
+function* shell(m: Model) {
+  const [x, y, z] = cabin
+  m.at(cabin, 0, () => {
+    m.box(bark, [0, -0.046, 0.58], [6.66, 0.14, 6.1])
+    for (let j = 0; j < 23; j++) {
+      m.box([0xba7951, 0xc18059, 0xb4744a][j % 3], [0, 0.034, -2.28 + j * 0.26], [6.6, 0.03, 0.255])
+    }
+  })
   for (const side of [-1, 1]) {
-    m.at([0, 0, side * 2.4], side > 0 ? 0 : Math.PI, () => {
+    yield
+    m.at([x, y, z + side * 2.4], side > 0 ? 0 : Math.PI, () => {
       for (const s of [-1, 1]) {
         m.at([s * 1.96, 0, 0], 0, () => windowBay(m, 2.48, side > 0))
         m.box(bark, [s * 1.96, 0.18, 0], [2.48, 0.25, 0.205])
@@ -58,7 +62,8 @@ function shell(m: Model) {
       m.box(ivory, [0, 3.53, 0.2], [0.045, 0.55, 0.03])
       m.box(ivory, [0, 3.53, 0.2], [0.55, 0.045, 0.03])
     })
-    m.at([side * 3.2, 0, 0], (side * Math.PI) / 2, () => {
+    yield
+    m.at([x + side * 3.2, y, z], (side * Math.PI) / 2, () => {
       windowBay(m, 4.8, true)
       m.box(bark, [0, 0.18, 0], [4.8, 0.25, 0.205])
       m.box(bark, [0, 2.74, 0], [5.82, 0.21, 0.26])
@@ -168,10 +173,12 @@ function inside(m: Model, luminous: Model) {
   }
 }
 
-export function buildCabin(camp: Model, light: Model) {
+export function* buildCabin(camp: Model, light: Model) {
+  yield* shell(camp)
+  yield
+  camp.at(cabin, 0, () => roof(camp))
+  yield
   camp.at(cabin, 0, () => {
-    shell(camp)
-    roof(camp)
     light.at(cabin, 0, () => inside(camp, light))
   })
   const leaf = new Model(true)

@@ -28,6 +28,7 @@ export function disposeScene(scene: T.Scene, extras: (T.BufferGeometry | T.Mater
     else textures.add(extra)
   }
   scene.traverse((obj) => {
+    if (obj instanceof T.Light) obj.dispose()
     if (obj instanceof T.InstancedMesh) obj.dispose()
     if ('geometry' in obj && obj.geometry instanceof T.BufferGeometry) {
       geometries.add(obj.geometry)

@@ -1,9 +1,12 @@
 import * as T from 'three'
 import { random } from './shapes'
 
+let shared: T.DataTexture | undefined
+
 // Fold a dozen fine stems into the gaps behind the individually bent blades.
 // Their alpha silhouette survives downsampling without adding a mesh per stem.
 export function meadowTexture() {
+  if (shared) return shared
   const width = 256,
     height = 128
   const data = new Uint8Array(width * height * 4)
@@ -38,6 +41,8 @@ export function meadowTexture() {
   map.minFilter = T.LinearMipmapLinearFilter
   map.generateMipmaps = true
   map.needsUpdate = true
+  map.userData.shared = true
+  shared = map
   return map
 }
 

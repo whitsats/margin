@@ -1,3 +1,4 @@
+import { staged } from '../../core/scene'
 import * as T from 'three'
 import { Model, iron } from '../../core/model'
 import { basket } from './passengers'
@@ -57,7 +58,7 @@ function envelope(red: number, accent: number) {
   return new T.Mesh(geo, new T.MeshLambertMaterial({ vertexColors: true, emissive: 0xf27730 }))
 }
 
-function balloon(
+function* balloon(
   scene: T.Scene,
   x: number,
   y: number,
@@ -74,7 +75,8 @@ function balloon(
   rig.tube(paint, [0, 3.89, 0], 0.46, 0.54, 0.08, 24)
   rig.tube(iron, [0, -6.31, 0], 0.8, 0.78, 0.095, 18)
   rig.build(canopy, false)
-  const cabin = basket(canopy, phase > 1)
+  yield
+  const cabin = yield* basket(canopy, phase > 1)
   scene.add(canopy)
   const update = (time: number, night: number) => {
     const drift = time * 0.032 + phase
@@ -87,9 +89,12 @@ function balloon(
   return { update, point: cabin.point, closeup: cabin.closeup, position: canopy.position }
 }
 
-export function balloonFlight(scene: T.Scene) {
-  const near = balloon(scene, -29, 53, -68, 1.05, 0.52, 0xcc4631, 0xe9a63c)
-  const far = balloon(scene, 29, 64, -93, 0.84, 2.75, 0x398286, 0xb85b36)
+export const balloonFlight = staged(launchBalloons)
+
+function* launchBalloons(scene: T.Scene) {
+  const near = yield* balloon(scene, -29, 53, -68, 1.05, 0.52, 0xcc4631, 0xe9a63c)
+  yield
+  const far = yield* balloon(scene, 29, 64, -93, 0.84, 2.75, 0x398286, 0xb85b36)
   function update(time: number, night: number) {
     far.update(time, night)
     near.update(time, night)

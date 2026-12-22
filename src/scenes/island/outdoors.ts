@@ -282,12 +282,18 @@ function stringLights(m: Model, bulbs: Model) {
   return lights
 }
 
-export function buildOutdoors(m: CraftModel, bulbs: Model, shade: ContactShadows) {
+export function* buildOutdoors(m: CraftModel, bulbs: Model, shade: ContactShadows) {
   m.at(fireBase, 0, () => fireplace(m))
   shade.foot(fireBase, 0.805, 0.805, 0.46, 0.6, 0, true)
   for (const [x, , z] of posts) shade.foot([x, 11.5, z], 0.084, 0.084, 0.18, 0.54, 0, true)
+  yield
   placeRadio(m, shade, radioBase, -0.81)
+  yield
   placeTelescope(m, shade, scope, scopeYaw)
-  for (const { position, yaw } of seats) placeBench(m, shade, position, yaw)
+  for (const { position, yaw } of seats) {
+    yield
+    placeBench(m, shade, position, yaw)
+  }
+  yield
   return stringLights(m, bulbs)
 }

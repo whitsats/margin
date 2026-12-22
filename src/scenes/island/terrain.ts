@@ -156,7 +156,7 @@ export function surface(x: number, z: number): 'wood' | 'stone' | 'grass' {
       ? 'stone'
       : 'grass'
 }
-export function makeTerrain(scene: T.Scene, grain: T.Texture) {
+export function* makeTerrain(scene: T.Scene, grain: T.Texture) {
   const g = new T.PlaneGeometry(edge * 2, edge * 2, size - 1, size - 1)
   g.rotateX(-Math.PI / 2)
   const pos = g.attributes.position,
@@ -170,6 +170,7 @@ export function makeTerrain(scene: T.Scene, grain: T.Texture) {
   const path = new T.Color(0xd4af73)
   const mask = new Float32Array(pos.count * 3)
   for (let i = 0; i < pos.count; i++) {
+    if (i % 4096 === 0) yield
     const x = pos.getX(i),
       z = pos.getZ(i),
       y = heights[i]
@@ -218,6 +219,7 @@ export function makeTerrain(scene: T.Scene, grain: T.Texture) {
   terrain.name = 'island-terrain'
   terrain.receiveShadow = true
   scene.add(terrain)
+  yield
   const worn = new WornFlagstones()
   const stonePalette = [0xc9af91, 0xd9c1a1, 0xbaa78b, 0xd8be93, 0xbba78b, 0xead2a9]
   for (let z = 28.7; z > -37;) {
