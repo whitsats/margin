@@ -11,6 +11,7 @@ import type { Surface } from '../../core/scene'
 import { Batch, clamp, mix, random, smooth, type XYZ } from '../../core/shapes'
 import { buildSpruceTree } from '../../core/trees'
 import { powderMaterial, WinterCell } from './powder'
+import { railAxis } from './runningGear'
 
 export function pathX(z: number): number {
   if (z <= 11.4) return 0
@@ -250,6 +251,8 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
       grain: terrain.material.map!,
       seed: 350,
       snowy: true,
+      // The far range has its own mesh, independent of the level track bed.
+      minimumHeight: (x) => 8.7 * (1 - smooth(3, 9, Math.abs(x - railAxis))),
     },
   )
 

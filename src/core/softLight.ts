@@ -71,6 +71,7 @@ uniform sampler2D imageTex, shadeTex, depthTex, airMap;
 uniform vec2 pixel, planes, screen;
 uniform vec3 keyRay, airTint, veil;
 uniform vec2 conditions;
+uniform vec4 tunnel;
 uniform mat4 eyeToWorld;
 ${windField}
 // The depth texture is already available for the contact pass. Use it
@@ -84,6 +85,12 @@ vec3 airLight(vec3 col) {
   if(dist>165.) return col;
   vec3 p=eyeToWorld[3].xyz+delta;
   vec3 ray=delta/dist;
+  // Mountain haze stops at the mouth. Otherwise the receding train leaves
+  // a dark silhouette on a brighter patch of fog deep inside the bore.
+  if(tunnel.z>0. && abs(p.x-tunnel.x)<tunnel.z && p.y<tunnel.w && abs(p.z)>tunnel.y) {
+    dist=max(0.,dist-(abs(p.z)-tunnel.y)/max(.01,abs(ray.z)));
+    p=eyeToWorld[3].xyz+ray*dist;
+  }
   float day=1.-smoothstep(.25,.89,conditions.y);
   float front=max(0.,dot(keyRay,ray));
   float lum=dot(col,vec3(.23,.68,.09));
@@ -152,6 +159,7 @@ export function softLight(renderer: T.WebGLRenderer) {
     eyeToWorld: { value: new T.Matrix4() },
     keyRay: { value: new T.Vector3() },
     conditions: { value: new T.Vector2(0, -1) },
+    tunnel: { value: new T.Vector4() },
     airTint: { value: new T.Color() },
     veil: { value: new T.Vector3() },
     pixel: { value: pixel },
@@ -186,6 +194,8 @@ export function softLight(renderer: T.WebGLRenderer) {
     const sky = atmosphere.get(scene)
     if (sky) {
       uniforms.airMap.value = sky.tex
+      if (scene.userData.tunnel) uniforms.tunnel.value.copy(scene.userData.tunnel)
+      else uniforms.tunnel.value.set(0, 0, 0, 0)
       uniforms.eyeToWorld.value.copy(camera.matrixWorld)
       uniforms.keyRay.value.copy(sky.key)
       uniforms.conditions.value.set(sky.clock.value, sky.night.value)

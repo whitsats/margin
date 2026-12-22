@@ -90,10 +90,15 @@ export function collector(m: Model) {
 // Rail heads, contact wire and moving parts use the same datum. The posts
 // stay on the far side of the line and clear the timber crossing.
 export const railTop = 2.225
-const contact = railTop + 4.098
-export function trackwork(m: Model, colliders: ColliderSet, shade: ContactShadows) {
-  for (let z = -132; z <= 132; z += 0.92) {
-    if (Math.abs(z) < 78) shade.foot([4.6, 2, z], 1.225, 0.12, 0.116, 0.41)
+export const railAxis = 4.6
+export const portalZ = 81
+// Allow the last car to recede into darkness before the nose reaches the end.
+export const darkDepth = 26
+export const tunnelLength = 72
+export const contact = railTop + 4.098
+export function rails(m: Model, start: number, end: number, shade?: ContactShadows) {
+  for (let z = start + 0.46; z < end; z += 0.92) {
+    if (Math.abs(z) < 78) shade?.foot([4.6, 2, z], 1.225, 0.12, 0.116, 0.41)
     m.box(0x473832, [4.6, 2.04, z], [2.45, 0.11, 0.24])
     if (Math.abs(z) > 34 || (z > 8.6 && z < 12.7)) continue
     for (const x of [3.88, 5.32]) {
@@ -102,12 +107,17 @@ export function trackwork(m: Model, colliders: ColliderSet, shade: ContactShadow
     }
   }
   for (const x of [3.88, 5.32]) {
-    for (let z = -126; z < 133; z += 14) {
-      m.box(0x645450, [x, 2.161, z], [0.054, 0.108, 14])
-      m.box(0x404449, [x, 2.115, z], [0.154, 0.023, 14])
-      m.box(0x95a0a8, [x, railTop - 0.018, z], [0.089, 0.036, 14])
+    for (let a = start; a < end; a += 14) {
+      const length = Math.min(14, end - a),
+        z = a + length / 2
+      m.box(0x645450, [x, 2.161, z], [0.054, 0.108, length])
+      m.box(0x404449, [x, 2.115, z], [0.154, 0.023, length])
+      m.box(0x95a0a8, [x, railTop - 0.018, z], [0.089, 0.036, length])
     }
   }
+}
+export function trackwork(m: Model, colliders: ColliderSet, shade: ContactShadows) {
+  rails(m, -portalZ, portalZ, shade)
   for (let z = -73; z <= 59; z += 22) {
     const x = 7.86
     m.tube(0x54565a, [x, 2.17, z], 0.18, 0.251, 0.694, 12)
@@ -124,5 +134,5 @@ export function trackwork(m: Model, colliders: ColliderSet, shade: ContactShadow
     m.curve(0x303e47, [line(0), line(0.25), line(0.5), line(0.75), line(1)], 0.012, 10)
     for (const t of [0.25, 0.5, 0.75]) m.rod(iron, line(t), [4.6, contact, z + t * 22], 0.009)
   }
-  m.rod(0x303e47, [4.6, contact, -82], [4.6, contact, -73], 0.014)
+  m.rod(0x303e47, [railAxis, contact, -portalZ], [railAxis, contact, -73], 0.014)
 }

@@ -46,6 +46,7 @@ type Palette = {
   baseY: number
   seed: number
   snowy?: boolean
+  minimumHeight?: (x: number, z: number) => number
   grain: T.Texture
 }
 
@@ -96,7 +97,8 @@ export function buildMountainRange(scene: T.Scene, clusters: Summit[], palette: 
       const radius =
         105 + 87 * t + 13 * noise(a, 8) + 5.2 * noise(a, 21, 0.44) + 3.3 * noise(v - 0.076 * t, 51, 0.55)
       const y = baseY + t * (summit + relief * (snowy ? 1 : 0.69))
-      positions.push(Math.sin(a) * radius, y, -Math.cos(a) * radius)
+      const x = Math.sin(a) * radius, z = -Math.cos(a) * radius
+      positions.push(x, palette.minimumHeight ? Math.max(y, palette.minimumHeight(x, z)) : y, z)
       if (!snowy) {
         tint
           .copy(foot)

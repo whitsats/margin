@@ -213,6 +213,7 @@ export function createStationScene(scene: T.Scene): SceneInstance & {
       }
     },
     dispose() {
+      delete scene.userData.tunnel
       disposeScene(scene, terrainRes.extras)
     },
   }

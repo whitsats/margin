@@ -749,6 +749,7 @@ test('四处场景的停靠点均能落脚并对准互动设施，循环卸载�
     assert.equal(camera.position.z, inst.terrain.spawn.z)
     inst.dispose()
     assert.equal(scene.children.length, 0)
+    assert.equal(scene.userData.tunnel, undefined)
   }
 })
 
@@ -787,6 +788,14 @@ test('雪夜小站：轮组按行程滚动，停稳时速度归零，离站再�
   }
   const start = sample(13)
   assert.ok(start.speed > 0 && sample(15).speed > start.speed)
+  const body = scene.getObjectByName('carriage-shell')
+  const { frontZ } = await server.ssrLoadModule('/src/scenes/station/coach.ts')
+  const { portalZ, tunnelLength, darkDepth } = await server.ssrLoadModule('/src/scenes/station/runningGear.ts')
+  for (let i = 0; i <= 380; i++) {
+    const { centerZ } = sample(i / 10)
+    if (body.visible) assert.ok(Math.abs(centerZ) + frontZ < portalZ + tunnelLength)
+    else assert.ok(Math.abs(centerZ) - frontZ >= portalZ + darkDepth)
+  }
 })
 
 test('道口净空时可横穿，停车前平稳让开列车，远离铁路后听不到近场车声', () => {
@@ -963,9 +972,12 @@ test('新材质的顶点坐标、法线和纹理数据完整，场景切换释�
         for (let z = 78; z <= 94; z++) {
           for (const x of [3.1, 4.6, 6.1]) assert.equal(inst.terrain.ground(x, z * side), 2)
         }
-        for (const x of [3.1, 4.6, 6.1]) {
-          const ray = new Raycaster(new Vector3(x, 6.34, 78 * side), new Vector3(0, 0, side), 0, 12)
-          assert.equal(ray.intersectObject(gallery).length, 0, 'gallery clearance')
+        // Sweep the full visible journey, not just the first few metres past the entrance.
+        const range = scene.getObjectByName('distant-ridges')
+        const land = scene.getObjectByName('station-terrain')
+        for (const [x, y] of [[3.1, 2.4], [6.1, 2.4], [4.6, 4], [3.1, 6.34], [4.6, 6.36], [6.1, 6.34]]) {
+          const ray = new Raycaster(new Vector3(x, y, 78 * side), new Vector3(0, 0, side), 0, 72)
+          assert.equal(ray.intersectObjects([gallery, range, land]).length, 0, `tunnel clearance at ${x},${y} side ${side}`)
         }
       }
     }

@@ -5,7 +5,7 @@ import { Model } from '../../core/model'
 import { Coach, Glazing, shell, passengerWall, pitch, frontZ } from './coach'
 import { cab, gangway, plates } from './cab'
 import { saloon, warmPanels } from './saloon'
-import { bogies, collector, railTop } from './runningGear'
+import { bogies, collector, darkDepth, portalZ, railAxis, railTop } from './runningGear'
 import { random } from '../../core/shapes'
 
 export interface NightTrainState {
@@ -15,6 +15,34 @@ export interface NightTrainState {
   warning: number
   justArrived: boolean
   moving: boolean
+}
+
+// Each end can be in a different light. Fade at the actual world position of
+// the fragment, including the instanced wheels and the illuminated windows.
+function tunnelShade(mat: T.Material) {
+  const compile = mat.onBeforeCompile
+  const key = mat.customProgramCacheKey()
+  mat.customProgramCacheKey = () => key + '-tunnel'
+  mat.onBeforeCompile = function (shader, renderer) {
+    compile.call(this, shader, renderer)
+    const varying = 'varying float railZ;\n'
+    shader.vertexShader =
+      varying +
+      shader.vertexShader.replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+       railZ = dot(viewMatrix[2].xyz, mvPosition.xyz) + cameraPosition.z;`,
+      )
+    shader.fragmentShader =
+      varying +
+      shader.fragmentShader.replace(
+        '#include <fog_fragment>',
+        `#include <fog_fragment>
+       float depthInBore = abs(railZ) - ${portalZ.toFixed(1)};
+       gl_FragColor.rgb *= 1. - .65 * smoothstep(0., 10., depthInBore);
+       gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(.002,.003,.006), smoothstep(8., ${darkDepth.toFixed(1)}, depthInBore));`,
+      )
+  }
 }
 
 export function createNightTrain(scene: T.Scene) {
@@ -48,6 +76,11 @@ export function createNightTrain(scene: T.Scene) {
   const nightGlass = glass.install(group)
   const lit = lights.build(group, false, new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false }))
   lit.name = 'carriage-lamps'
+  const surfaces = new Set<T.Material>()
+  group.traverse((obj) => {
+    if (obj instanceof T.Mesh && !obj.material.isShaderMaterial) surfaces.add(obj.material)
+  })
+  surfaces.forEach(tunnelShade)
   const headHalos = haloDots([-0.804, 1.252, frontZ + 0.207, 0.804, 1.252, frontZ + 0.207], 2.25, 0xffe4a0)
   const tailHalos = haloDots([-0.804, 1.252, -frontZ - 0.21, 0.804, 1.252, -frontZ - 0.21], 1.48, 0xff4d32)
   const cabinGlow = new T.PointLight(0xffb85c, 9.5, 22, 1.3)
@@ -56,7 +89,7 @@ export function createNightTrain(scene: T.Scene) {
   headBeam.position.set(0, 2.2, frontZ + 4.5)
   group.add(headHalos, tailHalos, cabinGlow, headBeam)
 
-  group.position.set(4.6, railTop, -20)
+  group.position.set(railAxis, railTop, -20)
   scene.add(group)
 
   const period = 38
@@ -110,6 +143,10 @@ export function createNightTrain(scene: T.Scene) {
     update(time: number, night: number, eye: T.Vector3): NightTrainState {
       sync(time)
       const z = group.position.z
+      const visible = Math.abs(z) - halfTrainLen < portalZ + darkDepth
+      // Keep the light count stable when the train leaves the visible line.
+      for (const child of group.children) if (!(child instanceof T.Light)) child.visible = visible
+      const lightAt = (p: number) => 1 - T.MathUtils.smoothstep(Math.abs(p) - portalZ, 0, darkDepth)
       const phase = elapsed / period
       const moving = elapsed < run || (elapsed > departure && elapsed < departure + run)
       wheels(z + 3)
@@ -122,17 +159,19 @@ export function createNightTrain(scene: T.Scene) {
             ? ((3 * departureDistance) / run) * ((elapsed - departure) / run) ** 2
             : 0
       const proximity =
-        (0.06 + 0.94 * T.MathUtils.smoothstep(speed, 0, 6)) * (1 - T.MathUtils.smoothstep(listenerDistance, 5, 50))
+        (0.06 + 0.94 * T.MathUtils.smoothstep(speed, 0, 6)) *
+        (1 - T.MathUtils.smoothstep(listenerDistance, 5, 50)) *
+        lightAt(Math.max(0, Math.abs(z) - halfTrainLen))
       const warning = Math.abs(z + 3) < 58 ? 1 : 0
 
       const justArrived = lastPhase >= 0 && lastPhase < 0.14 && phase >= 0.14
       lastPhase = phase
 
       const glowScale = 0.45 + 0.85 * night
-      cabinGlow.intensity = 9.5 * glowScale
-      headBeam.intensity = 11.0 * glowScale
-      headHalos.material.opacity = 0.45 + 0.5 * night
-      tailHalos.material.opacity = 0.5 + 0.45 * night
+      cabinGlow.intensity = 9.5 * glowScale * lightAt(z)
+      headBeam.intensity = 11.0 * glowScale * lightAt(z + frontZ)
+      headHalos.material.opacity = (0.45 + 0.5 * night) * lightAt(z + frontZ)
+      tailHalos.material.opacity = (0.5 + 0.45 * night) * lightAt(z - frontZ)
       return { proximity, centerZ: z, speed, warning, justArrived, moving }
     },
   }
@@ -186,7 +225,8 @@ export function createSnowfall(scene: T.Scene) {
         y < railTop + 3.22 &&
         Math.abs(x - 4.6) < 1.375 &&
         (localZ < 6.23 || Math.abs(localZ - pitch) < 6.23)
-      attr.setXYZ(i, x, sheltered || inCoach ? -10 : y, z)
+      const inBore = Math.abs(z) > portalZ && Math.abs(x - railAxis) < 2.2 && y < 7.6
+      attr.setXYZ(i, x, sheltered || inCoach || inBore ? -10 : y, z)
     }
     attr.needsUpdate = true
   }
