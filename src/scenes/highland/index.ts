@@ -205,6 +205,8 @@ export function createHighlandScene(scene: T.Scene): SceneInstance & {
       const yaw = 0.03 - 0.04 * narrow + (reduced ? 0 : 0.008 * Math.sin(clock * 0.16))
       const pitch = -0.112 + 0.03 * narrow
       camera.rotation.set(pitch, yaw, 0, 'YXZ')
+      // Keep the entire sweep of the near rotor in the landscape cover.
+      camera.translateZ(22 * (camera.zoom - 1))
     },
     cycleWeather: () => sky.cycle(),
     setTimeFlow: sky.setTimeFlow,

@@ -2,12 +2,13 @@ import { softLight } from './core/softLight'
 import * as T from 'three'
 import { Soundscape } from './audio'
 import { FilmCamera } from './camera'
+import { fitViewport, scopeLens } from './camera/framing'
 import type { SceneDescriptor, SceneInstance } from './core/scene'
 import { Walker } from './player'
 import { ViewMotion } from './player/viewMotion'
 import { findScene, scenes } from './scenes'
 import { keyContrast } from './ui/keyContrast'
-import { announce, controls, dismiss, get, prompt } from './ui'
+import { announce, controls, dismiss, get, mobileFullscreen, prompt } from './ui'
 
 type Screen = 'intro' | 'walk' | 'album' | 'pause' | 'note'
 const canvas = get<HTMLCanvasElement>('#island')
@@ -258,6 +259,7 @@ function start() {
       window.setTimeout(() => (get('#intro').hidden = true), 660)
     }
     get('#pause').hidden = screen !== 'pause'
+    if (fullscreen) fullscreen.hidden = screen !== 'pause' && screen !== 'intro'
     get('#paper').hidden = screen !== 'note'
     if (previous === 'album' || next === 'album') film.setAlbum(next === 'album')
     hud()
@@ -374,6 +376,7 @@ function start() {
 
   mountPlaceButtons()
   syncSceneMeta()
+  const fullscreen = touch ? mobileFullscreen() : undefined
 
   enter.onclick = () => {
     show('walk')
@@ -433,14 +436,22 @@ function start() {
     if (document.hidden && isWalking()) show('pause')
     audio.setPaused(document.hidden || screen === 'pause')
   })
+  const viewport = new T.Vector2()
   function resize() {
-    camera.aspect = innerWidth / innerHeight
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75, Math.sqrt(2600000 / (innerWidth * innerHeight))))
-    renderer.setSize(innerWidth, innerHeight, false)
-    camera.updateProjectionMatrix()
+    // Chrome can settle the layout after fullscreenchange or rotation.
+    // Match both the projection and the drawing buffer to the same CSS box.
+    const width = canvas.clientWidth
+    const height = canvas.clientHeight
+    if (!width || !height) return
+    const ratio = Math.min(devicePixelRatio, 1.75, Math.sqrt(2600000 / (width * height)))
+    if (viewport.x === width && viewport.y === height && renderer.getPixelRatio() === ratio) return
+    viewport.set(width, height)
+    fitViewport(camera, width, height, touch)
+    renderer.setDrawingBufferSize(width, height, ratio)
     changed = true
   }
   window.addEventListener('resize', resize)
+  if (touch && 'ResizeObserver' in window) new ResizeObserver(resize).observe(canvas)
   resize()
 
   const overlay = get('#hud')
@@ -466,9 +477,9 @@ function start() {
         resting = player.mode === 'sit'
         overlay.classList.toggle('resting', resting)
       }
-      const goal = telescope() ? scopeFov : photo ? filmFov : 67
+      const goal = telescope() ? scopeLens(scopeFov, camera.zoom) : photo ? filmFov : 67
       camera.fov = reduced ? goal : T.MathUtils.damp(camera.fov, goal, 14, dt)
-      if (photo) film.setFov(camera.fov)
+      if (photo) film.setFov(camera.getEffectiveFOV())
       else prompt(player.mode !== 'walk' ? player.exitLabel : target()?.label)
     }
     // At long range the regular 4.5 cm near plane loses the depth separation
@@ -490,7 +501,7 @@ function start() {
         if (view.closeup) {
           const { point, span } = view.closeup
           scopeFov = Math.max(scopeFov, T.MathUtils.radToDeg(2 * Math.atan2(span, diameter)))
-          const visible = diameter * Math.tan(T.MathUtils.degToRad(camera.fov * 0.5))
+          const visible = diameter * Math.tan(T.MathUtils.degToRad(camera.getEffectiveFOV() * 0.5))
           const wide = T.MathUtils.smoothstep(visible, span, view.span)
           player.track(focus.lerpVectors(point, view.point, wide))
         } else player.track(view.point)

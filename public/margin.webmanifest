@@ -1,0 +1,11 @@
+{
+  "name": "余白 · Margin",
+  "short_name": "余白",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#142f32",
+  "theme_color": "#749f9a",
+  "icons": [{ "src": "./margin.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

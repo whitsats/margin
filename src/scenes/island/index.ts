@@ -73,6 +73,8 @@ export function createIslandScene(scene: T.Scene): SceneInstance & {
         Math.min(1.1, (0.59 + 0.055 * narrow) * camera.aspect) * Math.tan((camera.fov * Math.PI) / 360)
       const yaw = -Math.atan2(10 - camera.position.x, camera.position.z + 39) + Math.atan(offset)
       camera.rotation.set(pitch, yaw + (reduced ? 0 : 0.008 * Math.sin(clock * 0.17)), 0, 'YXZ')
+      // Back away by the depth of the lantern to keep the flag in the wide crop.
+      camera.translateZ(31 * (camera.zoom - 1))
     },
     cycleWeather: () => sky.cycle(),
     setTimeFlow: sky.setTimeFlow,

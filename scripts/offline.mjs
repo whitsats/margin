@@ -42,7 +42,7 @@ const licenses = await Promise.all(
 const licenseText = licenses.join('\n').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
 const style = css.replace(/(?:\.\.?\/|\/)*margin\.woff2/g, font)
 const html = head
-  .replace(/<link[^>]+rel="preload"[^>]*>/gi, '')
+  .replace(/<link[^>]+rel="(?:preload|manifest)"[^>]*>/gi, '')
   .replace('./margin.svg', icon)
   .replace(/<link\s+rel="stylesheet"[^>]*>/, () => `<style>${style}</style>`)
   .replace(/<script type="module"[^>]*><\/script>/, () =>

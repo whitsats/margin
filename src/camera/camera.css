@@ -169,6 +169,11 @@
   box-shadow: 0 0 3px #04171355;
 }
 @media (any-pointer: coarse) {
+  .film-top,
+  .film-bottom {
+    left: max(var(--side), env(safe-area-inset-left));
+    right: max(var(--side), env(safe-area-inset-right));
+  }
   .film-view button {
     pointer-events: auto;
   }

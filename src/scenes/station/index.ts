@@ -178,10 +178,12 @@ export function createStationScene(scene: T.Scene): SceneInstance & {
     },
     introCamera(camera: T.PerspectiveCamera, clock: number, reduced: boolean) {
       const narrow = 1 - T.MathUtils.smoothstep(camera.aspect, 0.58, 1.4)
-      camera.position.set(1.1 - 1.2 * narrow, 5.4 + 0.7 * narrow, 15.8 + 2.8 * narrow)
+      // Reframe the moon and platform together as the top and bottom are cropped.
+      const crop = 1 - 1 / camera.zoom
+      camera.position.set(1.1 - 1.2 * narrow, 5.4 + 0.7 * narrow - 4 * crop, 15.8 + 2.8 * narrow)
       camera.fov = 68 + 12 * narrow
       const yaw = 0.04 + 0.04 * narrow + (reduced ? 0 : 0.009 * Math.sin(clock * 0.16))
-      const pitch = 0.184 - 0.092 * narrow
+      const pitch = 0.184 - 0.092 * narrow + 0.48 * crop
       camera.rotation.set(pitch, yaw, 0, 'YXZ')
     },
     cycleWeather: () => sky.cycle(),

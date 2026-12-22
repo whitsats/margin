@@ -15,11 +15,32 @@ const { createIslandScene, pathX, floor } = await server.ssrLoadModule('/src/sce
 const { Walker } = await server.ssrLoadModule('/src/player/index.ts')
 const { ViewMotion } = await server.ssrLoadModule('/src/player/viewMotion.ts')
 const { timestamp } = await server.ssrLoadModule('/src/camera/roll.ts')
+const { fitViewport, scopeLens } = await server.ssrLoadModule('/src/camera/framing.ts')
 
 const scene = new Scene()
 const island = createIslandScene(scene)
 const items = island.items
 const blocked = (x, z) => island.worldBlocked(x, z) || items.collides(x, z)
+
+test('手机横屏收窄两侧视野，地址栏伸缩和旋转不会拉伸画面或改变望远镜倍率', () => {
+  const lens = new PerspectiveCamera(67)
+  for (const [width, height] of [[844, 390], [844, 294], [720, 360], [390, 844]]) {
+    lens.fov = 67
+    fitViewport(lens, width, height, true)
+    const projection = lens.projectionMatrix.elements
+    assert.ok(Math.abs(projection[0] * width - projection[5] * height) < 1e-9, 'square pixels')
+    if (width > height) {
+      const horizontal = (Math.atan(1 / projection[0]) * 360) / Math.PI
+      assert.ok(horizontal > 89 && horizontal < 90)
+    } else assert.equal(lens.zoom, 1)
+    for (const angle of [1.15, 34, 52]) {
+      lens.fov = scopeLens(angle, lens.zoom)
+      assert.ok(Math.abs(lens.getEffectiveFOV() - angle) < 1e-9)
+    }
+  }
+  fitViewport(lens, 2560, 1080, false)
+  assert.equal(lens.zoom, 1)
+})
 
 test('海岬灯塔：完整路线可从栈道走到望远镜旁', () => {
   const camera = new PerspectiveCamera()

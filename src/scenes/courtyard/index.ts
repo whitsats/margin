@@ -174,7 +174,7 @@ export function createCourtyardScene(scene: T.Scene): SceneInstance & {
       camera.position.set(5.4 + 1.4 * narrow, 6.9 + 0.7 * narrow, 6.8 + 1.8 * narrow)
       camera.fov = 62 + 16 * narrow
       const yaw = 0.27 - 0.03 * narrow + (reduced ? 0 : 0.008 * Math.sin(clock * 0.16))
-      const pitch = -0.05 + 0.03 * narrow
+      const pitch = -0.05 + 0.03 * narrow - 0.14 * (1 - 1 / camera.zoom)
       camera.rotation.set(pitch, yaw, 0, 'YXZ')
     },
     cycleWeather: () => sky.cycle(),

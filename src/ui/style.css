@@ -517,6 +517,45 @@ dd {
   }
 }
 @media (pointer: coarse) {
+  #fullscreen {
+    position: fixed;
+    z-index: 16;
+    top: calc(env(safe-area-inset-top) + 12px);
+    right: calc(env(safe-area-inset-right) + 16px);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 44px;
+    padding: 0 15px;
+    border-radius: 24px;
+    border: 1px solid #fffdf359;
+    background: #142f328c;
+    backdrop-filter: blur(8px);
+    font-size: 14px;
+    letter-spacing: .06em;
+    touch-action: manipulation;
+  }
+  #fullscreen[aria-pressed='true'] path:first-child,
+  #fullscreen:not([aria-pressed='true']) path:last-child {
+    display: none;
+  }
+  #fullscreen:active {
+    background: #142f32c9;
+  }
+  #toast {
+    width: max-content;
+    max-width: min(90vw, 420px);
+    white-space: normal;
+    text-align: center;
+    line-height: 1.6;
+  }
+  #pause {
+    grid-template-rows: minmax(0, 1fr);
+    padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+  }
+  .menu {
+    max-height: 100%;
+  }
   .menu dl {
     display: none;
   }
@@ -558,8 +597,8 @@ dd {
     flex-wrap: wrap;
     width: 120px;
     gap: 4px;
-    right: 16px;
-    bottom: 24px;
+    right: max(16px, env(safe-area-inset-right));
+    bottom: max(24px, env(safe-area-inset-bottom));
     opacity: 1;
   }
   #keys button,
@@ -584,15 +623,34 @@ dd {
 }
 @media (pointer: coarse) and (orientation: landscape) {
   #scope {
-    padding: 0 max(12px,env(safe-area-inset-left)) 12px;
+    padding: 0 max(12px,env(safe-area-inset-left)) max(12px,env(safe-area-inset-bottom));
     justify-content: flex-start;
     gap: 7px;
   }
   #scope:not([hidden]) + #action {
     left: auto;
     right: max(12px,env(safe-area-inset-right));
-    bottom: 12px;
+    bottom: max(12px,env(safe-area-inset-bottom));
     transform: none;
+  }
+}
+@media (pointer: coarse) and (max-height: 350px) {
+  .cover {
+    transform: none;
+  }
+  .cover h1 {
+    font-size: 48px;
+    margin-bottom: 16px;
+  }
+  .cover h1 small {
+    margin-top: .6em;
+    font-size: 18px;
+  }
+  .cover .places {
+    margin-top: 14px;
+  }
+  .touch-guide {
+    margin: 4px 0 8px;
   }
 }
 @media (max-height: 480px) {
