@@ -12,6 +12,7 @@ const server = await createServer({
 after(() => server.close())
 
 const { Walker } = await server.ssrLoadModule('/src/player/index.ts')
+const { eyeHeight } = await server.ssrLoadModule('/src/core/scene.ts')
 const {
   createStationScene,
   pathX: stationPathX,
@@ -251,7 +252,7 @@ test('树干与弯枝的每条边均由相邻三角形反向共用，接点的�
 
 function interactAt(instance, x, z, targetPoint) {
   assert.ok(instance.terrain.canWalk(x, z), `Blocked viewpoint [${x}, ${z}]`)
-  const eye = new Vector3(x, instance.terrain.floor(x, z) + 1.62, z)
+  const eye = new Vector3(x, instance.terrain.floor(x, z) + eyeHeight.standing, z)
   const focus = instance.target(eye, new Vector3(...targetPoint).sub(eye).normalize())
   assert.ok(focus, `No target at ${targetPoint}`)
   return focus.use()
@@ -272,7 +273,7 @@ test('雪夜小站：从雪道走上木月台并抵达北侧信号观景台', ()
     const dx = goalX - p.x
     walker.yaw = -Math.atan2(dx, 0.5)
     walker.update(1 / 60, i / 60)
-    assert.ok(Math.abs(p.y - 1.62 - stationFloor(p.x, p.z)) < 0.03)
+    assert.ok(Math.abs(p.y - eyeHeight.standing - stationFloor(p.x, p.z)) < 0.03)
   }
   assert.ok(p.z <= -18.5, 'Stopped at ' + p.toArray().join(', '))
   assert.ok(surfaces.has('snow') && surfaces.has('wood'))
@@ -296,7 +297,7 @@ test('雪夜小站：候车室内外开门后，门洞内没有遮挡视线的�
   const checkOpening = () => {
     scene.updateMatrixWorld(true)
     for (const z of [centerZ - 0.3, centerZ, centerZ + 0.3]) {
-      for (const height of [0.35, 1.15, 1.62, 2]) {
+      for (const height of [0.35, 1.15, 1.62, eyeHeight.standing, 2]) {
         ray.ray.origin.set(-0.8, floorY + height, z)
         assert.equal(ray.intersectObjects(meshes, false).length, 0, `Blocked at z=${z}, height=${height}`)
       }
@@ -305,7 +306,7 @@ test('雪夜小站：候车室内外开门后，门洞内没有遮挡视线的�
   }
   for (const side of [1, -1]) {
     const x = hingeX + side * 1.6
-    const eye = new Vector3(x, floorY + 1.62, centerZ)
+    const eye = new Vector3(x, floorY + eyeHeight.standing, centerZ)
     interactAt(station, x, centerZ, [hingeX, floorY + 1.15, centerZ])
     station.update(1.2, 1.2, eye)
     checkOpening()
@@ -327,17 +328,27 @@ test('雪夜小站：候车室开关门、炭火炉、留言本、电台与长�
   // Door closed blocks entry at x = -2.4, z = -3.5.
   assert.equal(station.terrain.canWalk(-2.4, -3.5), false)
   interactAt(station, -0.8, -3.5, [doorHinge[0], doorHinge[1] + 1.15, doorHinge[2] + 0.7])
-  station.update(1.2, 1.2, new Vector3(-0.8, 4.47, -3.5))
+  const roomEyeY = doorHinge[1] + eyeHeight.standing
+  station.update(1.2, 1.2, new Vector3(-0.8, roomEyeY, -3.5))
   for (let x = -1.2; x >= -4.2; x -= 0.1) {
     assert.ok(station.terrain.canWalk(x, -3.5), `Doorway blocked at x=${x}`)
   }
 
-  // Stove toggle.
+  // The rack blocks the wood itself but leaves the aisle clear.
+  assert.equal(station.terrain.canWalk(-6.67, -5.55), false)
+  for (let x = -4.2; x > -6.7; x -= 0.1) assert.ok(station.terrain.canWalk(x, -3.5))
+  for (let z = -3.5; z > -4.9; z -= 0.1) assert.ok(station.terrain.canWalk(-6.67, z))
+  const fire = scene.getObjectByName('stove-firebox')
+  const byStove = new Vector3(-4.1, roomEyeY, -4.6)
   assert.equal(station.stoveLit(), true)
   interactAt(station, -4.1, -4.6, [stovePos[0] + 0.15, stovePos[1] + 0.65, stovePos[2]])
   assert.equal(station.stoveLit(), false)
+  assert.equal(station.update(0.1, 1.3, byStove).audio.fireLit, false)
+  assert.equal(fire.visible, false)
   interactAt(station, -4.1, -4.6, [stovePos[0] + 0.15, stovePos[1] + 0.65, stovePos[2]])
   assert.equal(station.stoveLit(), true)
+  assert.equal(station.update(0.1, 1.4, byStove).audio.fireLit, true)
+  assert.equal(fire.visible, true)
 
   // 4 rotating guestbook notes.
   const readNote = () =>
@@ -345,6 +356,11 @@ test('雪夜小站：候车室开关门、炭火炉、留言本、电台与长�
   const notes = Array.from({ length: 4 }, readNote)
   assert.equal(new Set(notes).size, 4)
   assert.equal(readNote(), notes[0])
+  assert.equal(station.terrain.canWalk(-5.43, -1.94), false)
+  const desk = interactAt(station, -4.15, -2.77, [-5.43, 3.355, -1.94])
+  assert.equal(desk.kind, 'sit')
+  assert.equal(desk.rest.reading.read(), notes[1])
+  assert.equal(readNote(), notes[2])
 
   // Radio channel cycle.
   for (const ch of [1, 2, 3, 0]) {
@@ -354,7 +370,7 @@ test('雪夜小站：候车室开关门、炭火炉、留言本、电台与长�
 
   // Close door from inside & verify collision returns.
   interactAt(station, -4.0, -3.5, [doorHinge[0] - 0.7, doorHinge[1] + 1.15, doorHinge[2]])
-  station.update(1.2, 2.4, new Vector3(-4.0, 4.47, -3.5))
+  station.update(1.2, 2.4, new Vector3(-4.0, roomEyeY, -3.5))
   assert.equal(station.terrain.canWalk(-2.4, -3.5), false)
 
   // Weather starts in snowy night, cycles to blue hour then sunny winter day.
@@ -382,7 +398,7 @@ test('秋林庭院：从山门经石阶与曲木桥走到茶亭并完成全部�
     const dx = goalX - p.x
     walker.yaw = -Math.atan2(dx, 0.5)
     walker.update(1 / 60, i / 60)
-    assert.ok(Math.abs(p.y - 1.62 - courtFloor(p.x, p.z)) < 0.035)
+    assert.ok(Math.abs(p.y - eyeHeight.standing - courtFloor(p.x, p.z)) < 0.035)
   }
   assert.ok(p.z <= -10.5, 'Stopped at ' + p.toArray().join(', '))
   assert.ok(surfaces.has('stone') && surfaces.has('wood'))
@@ -420,7 +436,11 @@ test('秋林庭院：从山门经石阶与曲木桥走到茶亭并完成全部�
   assert.equal(readNote(), notes[0])
 
   // Cushion seat & weather cycle.
-  assert.equal(interactAt(court, -1.6, -10.5, [-2.45, 4.78, -9.85]).kind, 'sit')
+  const mat = interactAt(court, -1.6, -10.5, [-2.45, 4.78, -9.85])
+  const bench = interactAt(court, 10.8, -0.5, [10.8, 4.5, -2.2])
+  assert.equal(mat.kind, 'sit')
+  assert.equal(bench.kind, 'sit')
+  assert.ok(bench.eye.y - 4 > mat.eye.y - 4.28)
   assert.equal(court.cycleWeather(), '晚霞染枫')
   assert.equal(court.cycleWeather(), '静夜庭灯')
   assert.ok(court.update(6, 6, new Vector3(0, 6, 0)).night > 0.9)
@@ -496,7 +516,7 @@ test('云海风车：沿山脊走到云海悬崖观景台并完成铜钟、望�
     const dx = goalX - p.x
     walker.yaw = -Math.atan2(dx, 0.5)
     walker.update(1 / 60, i / 60)
-    assert.ok(Math.abs(p.y - 1.62 - highFloor(p.x, p.z)) < 0.035)
+    assert.ok(Math.abs(p.y - eyeHeight.standing - highFloor(p.x, p.z)) < 0.035)
   }
   assert.ok(p.z <= -27.5, 'Stopped at ' + p.toArray().join(', '))
   assert.ok(surfaces.has('stone') && surfaces.has('wood'))
@@ -530,7 +550,8 @@ test('云海风车：沿山脊走到云海悬崖观景台并完成铜钟、望�
   // Weather observatory door, 4 rotating logs, beacon light toggle.
   assert.equal(high.terrain.canWalk(4.2, -3.5), false)
   interactAt(high, 2.7, -3.5, [cabinDoorHinge[0], cabinDoorHinge[1] + 1.15, cabinDoorHinge[2] + 0.69])
-  high.update(1.2, 1.2, new Vector3(2.7, 30.68, -3.5))
+  const roomEyeY = cabinDoorHinge[1] + eyeHeight.standing
+  high.update(1.2, 1.2, new Vector3(2.7, roomEyeY, -3.5))
   for (let x = 2.8; x <= 6.2; x += 0.1) {
     assert.ok(high.terrain.canWalk(x, -3.5), `Observatory doorway blocked at x=${x}`)
   }
@@ -539,6 +560,11 @@ test('云海风车：沿山脊走到云海悬崖观景台并完成铜钟、望�
   const logs = Array.from({ length: 4 }, readLog)
   assert.equal(new Set(logs).size, 4)
   assert.equal(readLog(), logs[0])
+  assert.equal(high.terrain.canWalk(7.22, -3.5), false)
+  const desk = interactAt(high, 6.1, -3.5, [7.22, 29.586, -3.5])
+  assert.equal(desk.kind, 'sit')
+  assert.equal(desk.rest.reading.read(), logs[1])
+  assert.equal(readLog(), logs[2])
 
   assert.equal(high.beaconLit(), true)
   interactAt(high, 6.4, -4.6, [beaconSwitchPos[0], beaconSwitchPos[1] + 1.2, beaconSwitchPos[2]])
@@ -548,7 +574,7 @@ test('云海风车：沿山脊走到云海悬崖观景台并完成铜钟、望�
 
   // Close door from inside & verify collision restores.
   interactAt(high, 5.8, -3.5, [cabinDoorHinge[0] + 0.69, cabinDoorHinge[1] + 1.15, cabinDoorHinge[2]])
-  high.update(1.2, 2.4, new Vector3(5.8, 30.68, -3.5))
+  high.update(1.2, 2.4, new Vector3(5.8, roomEyeY, -3.5))
   assert.equal(high.terrain.canWalk(4.2, -3.5), false)
 
   // Weather transitions.
@@ -597,7 +623,7 @@ test('雪夜小站：雪人可以重新堆起，星灯和观景凳可分别使�
 test('秋林庭院：鱼食落水后四尾锦鲤聚拢，能再次投喂和轮读风笺', () => {
   const scene = new Scene()
   const court = createCourtyardScene(scene)
-  const eye = new Vector3(0.5, courtFloor(0.5, -0.58) + 1.62, -0.58)
+  const eye = new Vector3(0.5, courtFloor(0.5, -0.58) + eyeHeight.standing, -0.58)
   const feed = () => interactAt(court, eye.x, eye.z, feedTrayPos)
   assert.equal(feed().sound.kind, 'rustle')
   assert.equal(court.update(0.4, 0.4, eye).event, undefined)
@@ -711,9 +737,10 @@ test('四处场景的停靠点均能落脚并对准互动设施，循环卸载�
     ]) {
       assert.equal(inst.terrain.canWalk(x, z), false, `${desc.id} at ${x},${z}`)
     }
-    inst.update(0.05, 0.5, new Vector3(inst.terrain.spawn.x, inst.terrain.spawn.y + 1.62, inst.terrain.spawn.z))
     const camera = new PerspectiveCamera()
     const walker = new Walker(camera, inst.terrain, () => {})
+    assert.equal(camera.position.y, inst.terrain.spawn.y + eyeHeight.standing)
+    inst.update(0.05, 0.5, camera.position)
     for (const stop of desc.stops) {
       assert.ok(walker.visit(stop), stop.name)
       assert.ok(inst.target(camera.position, camera.getWorldDirection(new Vector3())), stop.name)
@@ -789,7 +816,7 @@ test('道口净空时可横穿，停车前平稳让开列车，远离铁路后�
 test('庭院岸线、亭柱遮挡、桥头两侧石灯笼', () => {
   const court = createCourtyardScene(new Scene())
   assert.equal(court.terrain.canWalk(-5.49, 3.3), false)
-  const eye = new Vector3(5.55, courtFloor(5.55, -8.8) + 1.62, -8.8)
+  const eye = new Vector3(5.55, courtFloor(5.55, -8.8) + eyeHeight.standing, -8.8)
   assert.equal(court.target(eye, new Vector3(...windChimePos).sub(eye).normalize()), null)
   for (const [x, z] of [
     [-2.55, 5.15],

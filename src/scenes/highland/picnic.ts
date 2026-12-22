@@ -363,7 +363,7 @@ export function buildPicnic(scene: T.Scene, colliders: ColliderSet, interactions
         eye: worldPoint(-0.24, 0.39, 0.68),
         yaw: -0.04,
         pitch: 0.39,
-        rest: { exitLabel: '坐起身' },
+        rest: { exitLabel: '坐起身', posture: 'reclining' },
       }),
     },
   )

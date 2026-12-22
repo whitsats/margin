@@ -305,6 +305,7 @@ h1 i {
   }
 }
 #keys button,
+#read,
 #action {
   display: flex;
   gap: 8px;
@@ -322,6 +323,7 @@ kbd {
   border-radius: 5px;
   font: 12px/1 var(--sans);
 }
+#read,
 #action {
   position: absolute;
   left: 50%;
@@ -333,20 +335,26 @@ kbd {
   font-size: 14px;
   letter-spacing: 0.07em;
 }
-#hud.resting #action {
-  top: auto;
-  bottom: max(16px, env(safe-area-inset-bottom));
-  transform: translateX(-50%);
+#hud.resting {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: max(142px, env(safe-area-inset-bottom));
+  gap: 8px;
+}
+#hud.resting :is(#action, #read) {
+  position: static;
+  transform: none;
   white-space: nowrap;
   background: #102b3094;
   font-size: 13px;
 }
 @media (pointer: fine) {
-  #hud.resting #action {
-    left: max(24px, env(safe-area-inset-left));
-    transform: none;
+  #hud.resting {
+    justify-content: flex-start;
+    padding: 0 0 max(16px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
   }
-  #hud.resting #action, #hud.resting #keys {
+  #hud.resting :is(#action, #read, #keys) {
     animation: rest-hints 2.5s ease 2s forwards;
   }
   @keyframes rest-hints {
@@ -570,8 +578,8 @@ dd {
   #stops button {
     min-height: 44px;
   }
-  #hud.resting #action {
-    bottom: max(142px, env(safe-area-inset-bottom));
+  #hud.resting :is(#action, #read) {
+    min-height: 44px;
   }
   #stick {
     display: grid;
@@ -621,6 +629,16 @@ dd {
     bottom: calc(7vh + 55px);
   }
 }
+@media (pointer: fine) and (max-width: 710px) {
+  #hud.resting {
+    padding-bottom: 64px;
+  }
+}
+@media (pointer: coarse) and (orientation: landscape) and (min-width: 520px) {
+  #hud.resting {
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+  }
+}
 @media (pointer: coarse) and (orientation: landscape) {
   #scope {
     padding: 0 max(12px,env(safe-area-inset-left)) max(12px,env(safe-area-inset-bottom));
@@ -654,6 +672,14 @@ dd {
   }
 }
 @media (max-height: 480px) {
+  #fold {
+    font-size: clamp(15px, 5vh, 20px);
+    line-height: 1.85;
+    padding: 7vh 7vw 4vh;
+  }
+  #fold small {
+    margin-top: 4vh;
+  }
   h1 {
     font-size: 65px;
     margin-bottom: 30px;

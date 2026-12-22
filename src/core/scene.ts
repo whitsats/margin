@@ -1,11 +1,22 @@
 import type * as T from 'three'
 
+/** Eye level in metres above the local walking surface. */
+export const eyeHeight = {
+  standing: 1.68,
+  seated: 1.29,
+  reading: 1.3,
+} as const
+
 export type Surface = 'grass' | 'wood' | 'stone' | 'snow' | 'gravel'
 
 export type SoundEvent = { kind: 'chime' | 'bell' | 'whistle' | 'water' | 'snow' | 'rustle' }
 
 export interface RestSpot {
   exitLabel: string
+  /** Tower and reclining views share the rest controls but have no seat below the eye. */
+  posture?: 'reclining' | 'standing'
+  /** A desk shares its page sequence with the standing interaction. */
+  reading?: { label: string; read: () => string }
   /** Point above the dock ladder used on the way to a moving seat. */
   boarding?: T.Vector3
   /** Update a moving seat and return its heading change, preserving free look. */

@@ -13,6 +13,7 @@ const server = await createServer({
 after(() => server.close())
 const { createIslandScene, pathX, floor } = await server.ssrLoadModule('/src/scenes/island/index.ts')
 const { Walker } = await server.ssrLoadModule('/src/player/index.ts')
+const { eyeHeight } = await server.ssrLoadModule('/src/core/scene.ts')
 const { ViewMotion } = await server.ssrLoadModule('/src/player/viewMotion.ts')
 const { timestamp } = await server.ssrLoadModule('/src/camera/roll.ts')
 const { fitViewport, scopeLens } = await server.ssrLoadModule('/src/camera/framing.ts')
@@ -53,7 +54,7 @@ test('海岬灯塔：完整路线可从栈道走到望远镜旁', () => {
     const dx = pathX(p.z - 0.4) - p.x
     walker.yaw = -Math.atan2(dx, 0.4)
     walker.update(1 / 60, i / 60)
-    assert.ok(Math.abs(p.y - 1.62 - floor(p.x, p.z)) < 0.025)
+    assert.ok(Math.abs(p.y - eyeHeight.standing - floor(p.x, p.z)) < 0.025)
   }
   assert.ok(p.z <= -32.58, 'Stopped at ' + p.toArray().join(', '))
   assert.ok(sounds.has('wood') && sounds.has('stone'))
@@ -69,20 +70,22 @@ test('海岬灯塔：完整路线可从栈道走到望远镜旁', () => {
 test('海岬灯塔：木栈道护栏、跳跃、落地与返回起点', () => {
   const camera = new PerspectiveCamera()
   const walker = new Walker(camera, island.terrain, () => {})
+  const spawn = camera.position.clone()
+  assert.equal(spawn.y, 3.2 + 1.68)
   walker.keys.add('KeyD')
   walker.jump()
   walker.update(0.2, 0)
   assert.ok(camera.position.y > 5)
   for (let i = 0; i < 80; i++) walker.update(0.05, i / 20)
   assert.ok(camera.position.x <= -36.86)
-  assert.ok(Math.abs(camera.position.y - 4.82) < 0.025)
+  assert.ok(Math.abs(camera.position.y - spawn.y) < 0.025)
   walker.reset()
-  assert.ok(camera.position.distanceTo(new Vector3(-39, 4.82, 53)) < 0.001)
+  assert.ok(camera.position.distanceTo(spawn) < 0.001)
 })
 
 function use(x, z, point) {
   assert.ok(!blocked(x, z), 'Blocked viewpoint ' + [x, z])
-  const eye = new Vector3(x, floor(x, z) + 1.62, z)
+  const eye = new Vector3(x, floor(x, z) + eyeHeight.standing, z)
   const focus = island.target(eye, new Vector3(...point).sub(eye).normalize())
   assert.ok(focus, 'No target at ' + point)
   return focus.use()
@@ -116,6 +119,66 @@ test('海岬灯塔：开门进屋，四张纸条依次轮换，关门后恢复�
   use(-8, 1, [-8.72, 12.67, 2.68])
   items.update(1, 2, 0)
   assert.ok(blocked(-8, 3.4))
+})
+
+test('海岬灯塔：在书桌落座读纸条，躺到床上看窗外，两处起身都能回到原地', () => {
+  const camera = new PerspectiveCamera()
+  const walker = new Walker(camera, island.terrain, () => {})
+  const rest = (x, z, lookAt) => {
+    assert.ok(walker.visit({ x, z, lookAt }))
+    const origin = camera.position.clone()
+    const a = use(x, z, lookAt)
+    assert.equal(a.kind, 'sit')
+    walker.pose(a.kind, a.eye, a.yaw, a.pitch, a.rest)
+    assert.ok(camera.position.y < origin.y)
+    return origin
+  }
+  assert.ok(blocked(-7.94, -0.02))
+  const desk = rest(-8.65, 1.21, [-7.94, 12.05, -0.02])
+  assert.ok(Math.abs(camera.position.y - 12.355 - 0.5) < 0.03)
+  const page = new Vector3(-7.885, 12.355, -0.715).sub(camera.position).normalize()
+  assert.ok(camera.getWorldDirection(new Vector3()).dot(page) > 0.99)
+  assert.equal(walker.reading.label, '读一读纸条')
+  const first = walker.reading.read()
+  assert.notEqual(walker.reading.read(), first)
+  walker.stand()
+  assert.equal(walker.reading, undefined)
+  assert.ok(camera.position.distanceTo(desk) < 1e-5)
+
+  const bedside = rest(-6.8, 1.7, [-5.64, 12.2, -0.08])
+  assert.ok(Math.abs(camera.position.y - 12.6) < 0.02)
+  assert.equal(walker.exitLabel, '从床上起身')
+  assert.equal(walker.reading, undefined)
+  assert.ok(camera.getWorldDirection(new Vector3()).z > 0.9)
+  walker.look(120, 0)
+  walker.stand()
+  assert.ok(camera.position.distanceTo(bedside) < 1e-5)
+  assert.ok(island.terrain.canWalk(camera.position.x, camera.position.z))
+})
+
+test('落座后低头和转身都看不到身下的凳面，起身后能直接看脚下', () => {
+  const camera = new PerspectiveCamera(67, 1.8)
+  const walker = new Walker(camera, island.terrain, () => {})
+  const a = use(-8.65, 1.21, [-7.94, 12.05, -0.02])
+  walker.pose(a.kind, a.eye, a.yaw, a.pitch, a.rest)
+  const seat = new Vector3(a.eye.x, 12.07, a.eye.z)
+  for (const fov of [57, 67, 78]) {
+    camera.fov = fov
+    camera.updateProjectionMatrix()
+    for (let i = 0; i < 16; i++) {
+      walker.look(Math.PI / (8 * 0.0021), 900)
+      walker.update(0.05, 3.5)
+      camera.updateMatrixWorld()
+      for (const x of [-0.26, 0.26]) for (const z of [-0.24, 0.24]) {
+        const corner = seat.clone().add(new Vector3(x, 0, z)).project(camera)
+        assert.ok(corner.y < -1 || corner.z > 1)
+      }
+    }
+  }
+  walker.stand()
+  walker.look(0, 900)
+  walker.update(0, 0)
+  assert.ok(camera.getWorldDirection(new Vector3()).y < -0.99)
 })
 
 test('海岬灯塔：乘船穿过海蚀拱，转头后保持视角，随时能回栈道', () => {
@@ -197,7 +260,7 @@ test('登船沿梯口下降，落座前船不离岸，返航不会拉着视角�
   walker.update(0.6, 0.6)
   walker.reset()
   assert.ok(!motion.active && walker.mode === 'walk')
-  assert.ok(camera.position.distanceTo(new Vector3(-39, 4.82, 53)) < 0.001)
+  assert.ok(camera.position.distanceTo(new Vector3(-39, 3.2 + eyeHeight.standing, 53)) < 0.001)
 })
 
 test('落座与起身不会跳帧，跨越正负半圈时取短转角，移动鼠标可以随时环顾', () => {
@@ -231,7 +294,7 @@ test('海岬灯塔：塔门可达，登塔后在外廊看海', () => {
 })
 
 test('海岬灯塔：天色平滑过渡并循环，导出文件名使用本地日期时间', () => {
-  const eye = new Vector3(-39, 4.82, 53)
+  const eye = new Vector3(-39, 3.2 + eyeHeight.standing, 53)
   assert.equal(island.update(0, 0, eye).night, 0)
   island.cycleWeather()
   const first = island.update(0.1, 0.1, eye).night

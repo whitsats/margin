@@ -4,7 +4,7 @@ import { createAtmosphere } from '../../core/atmosphere'
 import { ColliderSet } from '../../core/craft'
 import { disposeScene } from '../../core/dispose'
 import { InteractionList } from '../../core/interact'
-import { silentAudioFrame, type Action, type SceneDescriptor, type SceneInstance } from '../../core/scene'
+import { eyeHeight, silentAudioFrame, type Action, type SceneDescriptor, type SceneInstance } from '../../core/scene'
 import { feedTrayPos, feedingSpot } from './feeding'
 import { windNotesPos } from './windNotes'
 import {
@@ -132,7 +132,7 @@ export function createCourtyardScene(scene: T.Scene): SceneInstance & {
     },
   )
 
-  for (const { position, yaw, label } of courtyardSeats) {
+  for (const { position, yaw, label, height = eyeHeight.seated } of courtyardSeats) {
     interactions.add({
       point: new T.Vector3(position[0], position[1] + 0.5, position[2]),
       range: 3.1,
@@ -140,7 +140,7 @@ export function createCourtyardScene(scene: T.Scene): SceneInstance & {
       label: () => label,
       use: () => ({
         kind: 'sit',
-        eye: new T.Vector3(position[0], position[1] + 1.15, position[2]),
+        eye: new T.Vector3(position[0], position[1] + height, position[2]),
         yaw,
         pitch: position[2] < -40 ? -0.135 : -0.08,
       }),

@@ -1,11 +1,12 @@
 import { ContactShadows } from '../../core/shade'
+import { deskActions, stoolClearance, writingStool } from '../../core/desk'
 import { print } from '../../core/prints'
 import { MeshBasicMaterial, PointLight, Vector3, type Mesh, type Scene } from 'three'
 import { InteractionList } from '../../core/interact'
 import { CraftModel } from '../../core/surface'
 import { bark, oak, pine, Model, type Point } from '../../core/model'
-import type { Action, Focus } from '../../core/scene'
-import { buildCabin, cabin, hinge } from './cabin'
+import { eyeHeight, type Action, type Focus } from '../../core/scene'
+import { buildCabin, cabin, hinge, letterDesk } from './cabin'
 import { fireEffects } from './fire'
 import { buildOutdoors, fireBase, posts, radioBase, scope, scopeYaw, seats } from './outdoors'
 
@@ -47,6 +48,7 @@ export class Facilities {
     this.door.position.set(...hinge)
     const shade = new ContactShadows()
     const lights = buildOutdoors(wood, bulbs, shade)
+    writingStool(wood, shade, letterDesk)
     wood.mount(scene)
     const boards = 11.549
     shade.foot([-8, 11.5, 1.58], 3.33, 3.05, 0.38, 0.51)
@@ -113,13 +115,23 @@ export class Facilities {
           return toast(this.doorAngle ? '木门已打开' : '木门已关上')
         },
       },
+      ...deskActions(letterDesk, insideCabin, {
+        label: '读一读纸条',
+        read: () => notes[this.page++ % notes.length],
+      }),
       {
-        point: new Vector3(-7.885, 12.355, -0.715),
-        range: 2.67,
-        radius: 0.46,
+        point: new Vector3(-5.64, 12.2, -0.08),
+        range: 2.8,
+        radius: 0.68,
         when: insideCabin,
-        label: () => '读一读纸条',
-        use: () => ({ kind: 'note', text: notes[this.page++ % notes.length] }),
+        label: () => '躺下歇一会儿',
+        use: () => ({
+          kind: 'sit',
+          eye: new Vector3(-5.64, cabin[1] + 1.1, -0.89),
+          yaw: 2.86,
+          pitch: 0.1,
+          rest: { exitLabel: '从床上起身', posture: 'reclining' },
+        }),
       },
       {
         point: raised(scope, 1.44),
@@ -142,7 +154,12 @@ export class Facilities {
         radius: 0.844,
         when: (eye) => !insideCabin(eye),
         label: () => '坐下歇一会儿',
-        use: () => ({ kind: 'sit', eye: raised(position, 1.265), yaw, pitch: position[2] < 0 ? 0.01 : -0.12 }),
+        use: () => ({
+          kind: 'sit',
+          eye: raised(position, eyeHeight.seated),
+          yaw,
+          pitch: position[2] < 0 ? 0.01 : -0.12,
+        }),
       })
     }
     this.update(0, 0, 0)
@@ -181,6 +198,7 @@ export class Facilities {
     if (Math.abs(v + 2.4) < 0.399 || (Math.abs(v - 2.4) < 0.403 && w > 0.399)) return true
     if (Math.hypot(w - 2.99, v - 3.42) < 0.413) return true
     if (Math.abs(v + 1.818) < 0.746 && w < 1.38) return true
+    if (Math.hypot(x - letterDesk.seat[0], z - letterDesk.seat[2]) < stoolClearance) return true
     if (Math.abs(v + 1.08) < 1.46 && Math.abs(u - 2.36) < 0.91) return true
     if (Math.abs(v - 1.49) < 0.94 && Math.abs(u + 2.765) < 0.535) return true
     const dx = x - hinge[0],

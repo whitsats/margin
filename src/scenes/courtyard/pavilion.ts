@@ -18,8 +18,8 @@ export const lanternSwitchPos: Point = [2.45, 4.0, 5.25]
 export const windChimePos: Point = [3.15, 6.2, -9.2]
 export const teaTablePos: Point = [0, 4.28, -12.3]
 const overlookX = upperTrailX(-50)
-export const courtyardSeats: { position: Point; yaw: number; label: string }[] = [
-  { position: [-2.45, 4.28, -9.85], yaw: Math.PI, label: '在檐廊蒲团坐下' },
+export const courtyardSeats: { position: Point; yaw: number; label: string; height?: number }[] = [
+  { position: [-2.45, 4.28, -9.85], yaw: Math.PI, label: '在檐廊蒲团坐下', height: 1.17 },
   { position: [10.8, 4.0, -2.2], yaw: Math.PI * 0.5, label: '在池畔石凳坐下' },
   { position: [overlookX, ground(overlookX, -50.2), -50.2], yaw: -3.04, label: '在山坡观枫石凳坐下' },
 ]

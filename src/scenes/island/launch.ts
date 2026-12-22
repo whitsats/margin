@@ -1,6 +1,7 @@
 import { seaLevel } from './surf'
 import * as T from 'three'
 import { haloDots } from '../../core/halo'
+import { eyeHeight } from '../../core/scene'
 import { Model, brass, iron, oak, pine, type Point } from '../../core/model'
 import type { InteractionList } from '../../core/interact'
 import { CraftModel } from '../../core/surface'
@@ -192,7 +193,7 @@ export function addSeaTrip(scene: T.Scene, actions: InteractionList, wake: T.Vec
           pitch: 0.04,
           rest: {
             exitLabel: '回到栈道',
-            boarding: new T.Vector3(-42.14, 4.83, 49),
+            boarding: new T.Vector3(-42.14, 3.2 + eyeHeight.standing, 49),
             advance(dt, time, eye) {
               if (travel === 0 && dt > 0) splash = true
               travel += dt
@@ -221,7 +222,7 @@ export function addSeaTrip(scene: T.Scene, actions: InteractionList, wake: T.Vec
         eye: new T.Vector3(8.44, 37.86, -37.56),
         yaw: 2.47,
         pitch: -0.42,
-        rest: { exitLabel: '回到塔下' },
+        rest: { exitLabel: '回到塔下', posture: 'standing' },
       }),
     },
   )

@@ -86,7 +86,9 @@ function grainMap() {
 }
 
 const wash = `
-  vec2 tile=earth.xz+.51*earth.y*vec2(.59,-.26)*bands.y;
+  // A continuous projection avoids dragging the grain along triangle
+  // edges where the interpolated rock weight changes on a slope.
+  vec2 tile=earth.xz+.31*earth.y*vec2(.59,-.26);
   vec4 closeup=texture2D(map,tile*.346);
   vec4 patina=texture2D(map,mat2(.75,-.6614,.6614,.75)*tile*.141);
   vec4 field=texture2D(map,tile*.035);
@@ -202,6 +204,12 @@ export function groundMaterial(g: T.PlaneGeometry, biome: Biome, mask: Float32Ar
       diffuseColor.rgb*=max(tint,vec3(.22));
     `,
       )
+    // The opaque offscreen colour buffer has a spare alpha channel. Mark
+    // ground fragments so the contact pass can distinguish props from slopes.
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <dithering_fragment>',
+      '#include <dithering_fragment>\n gl_FragColor.a = 0.;',
+    )
     if (biome === 'station')
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <color_fragment>',

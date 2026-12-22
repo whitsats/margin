@@ -1,9 +1,8 @@
 import * as T from 'three'
-import type { RestSpot, ScenicStop, Surface, TerrainQuery } from '../core/scene'
+import { eyeHeight, type RestSpot, type ScenicStop, type Surface, type TerrainQuery } from '../core/scene'
 import type { ViewMotion } from './viewMotion'
 
 type Mode = 'walk' | 'sit' | 'telescope'
-const eyeHeight = 1.62
 
 export class Walker {
   readonly keys = new Set<string>()
@@ -38,10 +37,14 @@ export class Walker {
     this.reset()
   }
 
+  private get seated() {
+    return this.mode === 'sit' && !this.rest?.posture
+  }
+
   look(dx: number, dy: number) {
     const sensitivity = this.mode === 'telescope' ? 0.00069 : 0.0021
     this.yaw -= dx * sensitivity
-    this.pitch = T.MathUtils.clamp(this.pitch - dy * sensitivity, -1.49, 1.49)
+    this.pitch = T.MathUtils.clamp(this.pitch - dy * sensitivity, this.seated ? -0.68 : -1.49, 1.49)
   }
 
   track(point: T.Vector3) {
@@ -74,7 +77,7 @@ export class Walker {
       y,
       z,
       yaw: Math.atan2(dx, dz),
-      pitch: Math.atan2(lookAt[1] - y - eyeHeight, Math.hypot(dx, dz)),
+      pitch: Math.atan2(lookAt[1] - y - eyeHeight.standing, Math.hypot(dx, dz)),
     })
     return true
   }
@@ -103,6 +106,10 @@ export class Walker {
 
   get exitLabel() {
     return this.rest?.exitLabel ?? (this.mode === 'telescope' ? '离开望远镜' : '起身')
+  }
+
+  get reading() {
+    return this.rest?.reading
   }
 
   private releaseSpot() {
@@ -136,7 +143,7 @@ export class Walker {
     if (this.mode === 'walk') return
     this.feet.y = this.terrain.floor(this.feet.x, this.feet.z)
     const standing = this.feet.clone()
-    standing.y += eyeHeight
+    standing.y += eyeHeight.standing
     this.motion?.begin(
       this.rest?.boarding || this.mode === 'telescope' ? 'dissolve' : 'stand',
       standing,
@@ -217,11 +224,21 @@ export class Walker {
       const count = Math.ceil(elapsed * 60)
       for (let i = 0; i < count; i++) this.advance(elapsed / count, vx, vz, running)
       eye.copy(this.feet)
-      eye.y += eyeHeight + this.stepOffset - 0.017 * this.sway * Math.cos(this.stride * 2 * Math.PI)
+      eye.y += eyeHeight.standing + this.stepOffset - 0.017 * this.sway * Math.cos(this.stride * 2 * Math.PI)
     } else {
       if (this.rest?.advance) this.yaw += this.rest.advance(this.motion?.travelTime(dt) ?? dt, time, this.fixedEye)
       eye.copy(this.fixedEye)
       if (this.mode === 'sit') eye.y += Math.sin(time * 1.35) * 0.012
+      if (this.seated) {
+        // Lean forward as the bottom ray approaches the occupied cushion.
+        // Keep the same clearance with a wide film lens and on narrow screens.
+        const down = T.MathUtils.degToRad(this.camera.getEffectiveFOV()) * 0.5 - this.pitch
+        if (down > 1) {
+          const lean = T.MathUtils.clamp(0.41 - 0.73 / Math.tan(down), 0, 0.26)
+          eye.x -= Math.sin(this.yaw) * lean
+          eye.z -= Math.cos(this.yaw) * lean
+        }
+      }
     }
     this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ')
     this.motion?.apply(dt)

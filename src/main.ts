@@ -108,7 +108,8 @@ function start() {
   let movingShadowsUntil = 0,
     changed = true
   const shadowAnchor = new T.Vector3()
-  let ignoreUnlockUntil = 0
+  let interactionEscape = -Infinity
+  let resumeLook = false
 
   const isWalking = () => screen === 'walk'
   const telescope = () => player.mode === 'telescope'
@@ -226,7 +227,7 @@ function start() {
   function lock() {
     if (touch || document.pointerLockElement === canvas) return
     const fallback = () => {
-      if (!dragHint && isWalking()) announce('按住鼠标拖动视角')
+      if (!dragHint && isWalking()) announce('点击画面恢复鼠标视角，或按住鼠标拖动')
       dragHint = true
     }
     try {
@@ -248,7 +249,7 @@ function start() {
     film.setActive(photo && isWalking())
     prompt()
   }
-  function show(next: Screen) {
+  function show(next: Screen, requestLock = true) {
     const previous = screen
     screen = next
     player.clear()
@@ -265,9 +266,9 @@ function start() {
     hud()
     if (isWalking()) {
       audio.unlock()
-      lock()
+      if (requestLock) lock()
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-    } else {
+    } else if (next !== 'note') {
       unlock()
     }
     audio.setPaused(screen === 'pause')
@@ -280,9 +281,20 @@ function start() {
     followSubject = autoZoom = true
     announce(views[subjectIndex].name)
   }
-  function exitScope() {
+  function leaveView() {
     player.stand()
     hud()
+  }
+  // Escape can arrive as a key event, a browser unlock, or both in either
+  // order. Dismiss only the top interaction, even when reading while seated.
+  function escapeInteraction() {
+    const now = performance.now()
+    if (now - interactionEscape < 250) return true
+    if (screen === 'note') show('walk', false)
+    else if (isWalking() && player.mode !== 'walk' && !photo) leaveView()
+    else return false
+    interactionEscape = now
+    return true
   }
   // Leave enough travel beyond a tracked composition to inspect the
   // passengers, even when the second balloon has drifted further away.
@@ -298,16 +310,19 @@ function start() {
   function shoot() {
     if (isWalking() && photo && !exposing) shutter = true
   }
+  function openPage(text: string) {
+    get('#fold span').textContent = text
+    show('note')
+  }
   function use() {
     if (player.mode !== 'walk') {
-      exitScope()
+      leaveView()
       return
     }
     const a = target()?.use()
     if (!a) return
     if (a.kind === 'note') {
-      get('#fold span').textContent = a.text
-      show('note')
+      openPage(a.text)
     } else if (a.kind === 'toast') {
       if (a.sound) audio.play(a.sound)
       announce(a.text)
@@ -323,12 +338,13 @@ function start() {
   function command(code: string) {
     const esc = code === 'Escape'
     if (screen === 'intro') return
+    if (esc && escapeInteraction()) return
     if (screen === 'album') {
       if (code === 'KeyP' || (esc && !film.handleEscape())) show('walk')
       return
     }
     if (screen === 'note') {
-      if (esc || code === 'KeyE') show('walk')
+      if (code === 'KeyE' || code === 'KeyR') show('walk')
       return
     }
     if (screen === 'pause') {
@@ -336,18 +352,20 @@ function start() {
       return
     }
     if (esc) {
-      if (telescope()) {
-        ignoreUnlockUntil = performance.now() + 250
-        exitScope()
-      } else show('pause')
+      show('pause')
       return
     }
+    if (resumeLook && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyR'].includes(code)) lock()
     if (code === 'KeyP') {
       show('album')
       return
     }
     if (code === 'KeyE' && !photo) {
       use()
+      return
+    }
+    if (code === 'KeyR' && player.reading && !photo && !motion?.active) {
+      openPage(player.reading.read())
       return
     }
     if (code === 'KeyT') {
@@ -418,15 +436,24 @@ function start() {
   )
   document.addEventListener('pointerlockchange', () => {
     if (document.pointerLockElement === canvas) {
-      if (!isWalking()) unlock()
-    } else if (isWalking() && performance.now() > ignoreUnlockUntil) {
-      if (telescope()) {
-        exitScope()
-        announce('拖动环顾，点击恢复鼠标视角')
+      if (resumeLook) dismiss()
+      resumeLook = false
+      interactionEscape = -Infinity
+      if (!isWalking() && screen !== 'note') unlock()
+    } else if (isWalking() || screen === 'note') {
+      if (escapeInteraction()) {
+        // A native Escape needs a fresh user gesture before re-locking.
+        resumeLook = true
+        announce('移动或点击画面恢复环顾　·　用 E 离开可保持鼠标锁定')
       } else show('pause')
     }
   })
   canvas.addEventListener('click', () => {
+    // Locked clicks are delivered to the canvas, including over the paper.
+    if (screen === 'note' && document.pointerLockElement === canvas) {
+      show('walk')
+      return
+    }
     if (!photo && !touch && !document.pointerLockElement && isWalking()) lock()
   })
   window.addEventListener('blur', () => {
@@ -472,15 +499,16 @@ function start() {
     if (screen === 'intro') {
       activeScene.introCamera(camera, clock, reduced)
     } else {
+      const goal = telescope() ? scopeLens(scopeFov, camera.zoom) : photo ? filmFov : 67
+      camera.fov = reduced ? goal : T.MathUtils.damp(camera.fov, goal, 14, dt)
       player.update(dt, clock)
       if (resting !== (player.mode === 'sit')) {
         resting = player.mode === 'sit'
         overlay.classList.toggle('resting', resting)
       }
-      const goal = telescope() ? scopeLens(scopeFov, camera.zoom) : photo ? filmFov : 67
-      camera.fov = reduced ? goal : T.MathUtils.damp(camera.fov, goal, 14, dt)
       if (photo) film.setFov(camera.getEffectiveFOV())
-      else prompt(player.mode !== 'walk' ? player.exitLabel : target()?.label)
+      else if (player.mode === 'walk') prompt(target()?.label)
+      else prompt(player.exitLabel, motion?.active ? undefined : player.reading?.label)
     }
     // At long range the regular 4.5 cm near plane loses the depth separation
     // between small details such as the binocular rims and their lenses.

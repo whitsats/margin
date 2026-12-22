@@ -1,9 +1,15 @@
 import { curtains, quilt } from '../../core/linen'
+import type { Desk } from '../../core/desk'
 import { book, budVase, flowerBox as plantWindow, fountainPen } from '../../core/props'
 import { cushion, deskLampBase, pottery } from '../../core/details'
 import { Model, bark, brass, iron, oak, pine, type Point } from '../../core/model'
 
 export const cabin: Point = [-8, 11.5, 1]
+export const letterDesk: Desk = {
+  seat: [-7.94, 11.549, -0.02],
+  page: [-7.885, 12.355, -0.715],
+  cloth: 0x357976,
+}
 export const hinge: Point = [cabin[0] - 0.72, cabin[1], cabin[2] + 2.4]
 const ivory = 0xffe4b5
 const plaster = 0xffebc8

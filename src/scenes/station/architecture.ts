@@ -1,8 +1,9 @@
 import { ContactShadows } from '../../core/shade'
+import { stoolClearance, writingStool, type Desk } from '../../core/desk'
 import { book, budVase, fountainPen, suitcase } from '../../core/props'
 import { curtains } from '../../core/linen'
 import { steam } from '../../core/steam'
-import { hearth } from './hearth'
+import { firebox, hearth, woodRack } from './hearth'
 import { snowGalleries } from './gallery'
 import { trackwork } from './runningGear'
 import { deskLampBase, panelDoor, postFoot, postCap } from '../../core/details'
@@ -19,6 +20,11 @@ import { ground, pathX } from './terrain'
 export const stovePos: Point = [-5.5, 2.85, -5.0]
 export const radioPos: Point = [-3.6, 2.85, -1.25]
 export const notebookPos: Point = [-6.35, 2.85, -2.0]
+export const guestDesk: Desk = {
+  seat: [-5.43, 2.855, -1.94],
+  page: [notebookPos[0], notebookPos[1] + 0.84, notebookPos[2]],
+  cloth: 0x883e36,
+}
 export const doorHinge: Point = [-2.4, 2.85, -4.2]
 export const stationSeats: { position: Point; yaw: number }[] = [
   { position: [-1.35, 2.85, 2.6], yaw: -Math.PI * 0.5 },
@@ -633,7 +639,13 @@ export function buildStationArchitecture(scene: T.Scene, colliders: ColliderSet)
   colliders.segment(-2.4, -6.45, -2.4, -4.2, 0.32) // East wall north of doorway
   colliders.segment(-2.4, -2.8, -2.4, -0.55, 0.32) // East wall south of doorway
   colliders.circle(stovePos[0], stovePos[2], 0.72) // Stove
+  const rack: Point = [stovePos[0] - 1.172, wy + 0.005, stovePos[2] - 0.548]
+  m.at(rack, 0, () => woodRack(m))
+  shade.foot(rack, 0.435, 0.314, 0.12, 0.53)
+  colliders.box(rack[0], rack[2], 0.435, 0.314, 0)
   colliders.box(-6.35, -2.0, 0.58, 0.98, 0) // Desk
+  writingStool(m, shade, guestDesk)
+  colliders.circle(guestDesk.seat[0], guestDesk.seat[2], stoolClearance)
   colliders.box(radioPos[0], radioPos[2], 0.52, 0.42, Math.PI * 1.08) // Radio crate
 
   print(scene, 'route', [wx + 0.8, wy + 1.75, wz - 2.797], 1.139, 0.644)
@@ -654,14 +666,10 @@ export function buildStationArchitecture(scene: T.Scene, colliders: ColliderSet)
   placeRadio(m, shade, [radioPos[0], wy + 0.005, radioPos[2]], Math.PI * 1.08)
   shade.mount(scene)
 
-  const stoveGlowMesh = new T.Mesh(
-    new T.BoxGeometry(0.011, 0.247, 0.299),
-    new T.MeshBasicMaterial({ color: 0xff8a2b, toneMapped: false }),
-  )
-  stoveGlowMesh.position.set(stovePos[0] + 0.441, stovePos[1] + 0.54, stovePos[2])
-  const stoveLight = new T.PointLight(0xff8c38, 6.2, 9.5, 1.5)
-  stoveLight.position.set(stovePos[0] + 0.5, stovePos[1] + 0.8, stovePos[2])
-  const stoveHalo = haloDots([stovePos[0] + 0.474, stovePos[1] + 0.54, stovePos[2]], 2.0, 0xff7724)
+  const stoveGlowMesh = firebox(stovePos)
+  const stoveLight = new T.PointLight(0xff8638, 4.2, 9.5, 1.5)
+  stoveLight.position.set(stovePos[0] + 0.76, stovePos[1] + 0.58, stovePos[2])
+  const stoveHalo = haloDots([stovePos[0] + 0.56, stovePos[1] + 0.54, stovePos[2]], 1.25, 0xff7724)
 
   const deskLight = new T.PointLight(0xffca7a, 3.6, 6.0, 1.6)
   deskLight.position.set(wx - 1.58, wy + 1.195, wz + 0.88)
@@ -694,10 +702,10 @@ export function buildStationArchitecture(scene: T.Scene, colliders: ColliderSet)
       vapor(time, stoveLit)
       stoveGlowMesh.visible = stoveHalo.visible = smoke.visible = stoveLit
       if (stoveLit) {
-        const pulse = 1 + 0.12 * Math.sin(time * 9.5) + 0.07 * Math.sin(time * 16.3)
-        stoveGlowMesh.material.color.setRGB(1, 0.227 * pulse, 0.023 * pulse)
-        stoveLight.intensity = (4.8 + night * 3.8) * pulse
-        stoveHalo.material.opacity = (0.34 + night * 0.45) * pulse
+        const pulse = 1 + 0.065 * Math.sin(time * 6) + 0.038 * Math.sin(time * 10.3)
+        stoveGlowMesh.material.uniforms.time.value = time
+        stoveLight.intensity = (3.2 + night * 2.3) * pulse
+        stoveHalo.material.opacity = (0.17 + night * 0.15) * pulse
         smoke.material.opacity = 0.024 + 0.018 * (1 - night * 0.35)
         for (let i = 0; i < smokeCount; i++) {
           const t = (time * 0.15 + i / smokeCount) % 1

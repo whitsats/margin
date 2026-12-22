@@ -2,6 +2,7 @@ import * as T from 'three'
 import type { SkyController } from '../../core/atmosphere'
 import type { ColliderSet } from '../../core/craft'
 import { haloDots } from '../../core/halo'
+import { eyeHeight } from '../../core/scene'
 import { windField } from '../../core/skyShader'
 import type { InteractionList } from '../../core/interact'
 import { Model, brass, iron, oak, pine, type Point } from '../../core/model'
@@ -195,7 +196,7 @@ export function buildStarlight(
       label: () => (sky.nightUniform.value > 0.55 ? '坐下看极光' : '坐在星灯旁看山谷'),
       use: () => ({
         kind: 'sit',
-        eye: new T.Vector3(starSeat[0], starSeat[1] + 1.29, starSeat[2]),
+        eye: new T.Vector3(starSeat[0], starSeat[1] + eyeHeight.seated, starSeat[2]),
         yaw: 0.145,
         pitch: 0.425,
       }),

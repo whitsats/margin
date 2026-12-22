@@ -1,4 +1,5 @@
 import { curtains } from '../../core/linen'
+import { stoolClearance, writingStool, type Desk } from '../../core/desk'
 import { courses, limestone } from '../../core/masonry'
 import { ContactShadows, offsetPoint } from '../../core/shade'
 import { bindings, book, budVase, fountainPen, leaf, flower } from '../../core/props'
@@ -17,6 +18,11 @@ export const highlandScopePos: Point = [1.8, 32.2, -29.1]
 export const highlandScopeYaw = 0.49
 export const cabinDoorHinge: Point = [4.2, 29.06, -4.2]
 export const logbookPos: Point = [8.25, 29.06, -3.5]
+export const weatherDesk: Desk = {
+  seat: [7.22, 29.086, -3.5],
+  page: [logbookPos[0], logbookPos[1] + 0.84, logbookPos[2]],
+  cloth: 0x3f7572,
+}
 export const beaconSwitchPos: Point = [8.1, 29.06, -5.0]
 function meadowSeat([x, z]: readonly [number, number]): Point {
   return [x, ground(x, z), z]
@@ -651,6 +657,8 @@ export function buildHighlandStructures(scene: T.Scene, colliders: ColliderSet):
   colliders.segment(4.2, -6.15, 4.2, -4.2, 0.32)
   colliders.segment(4.2, -2.8, 4.2, -0.85, 0.32)
   colliders.box(8.25, -3.5, 0.56, 1.6, 0)
+  writingStool(m, shade, weatherDesk)
+  colliders.circle(weatherDesk.seat[0], weatherDesk.seat[2], stoolClearance)
 
   // Spinning rooftop cup anemometer on observatory roof.
   m.tube(iron, [cx + 0.8, cy + 4.9, cz - 0.8], 0.04, 0.05, 1.8, 8)

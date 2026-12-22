@@ -5,7 +5,8 @@ import { createAtmosphere } from '../../core/atmosphere'
 import { ColliderSet } from '../../core/craft'
 import { disposeScene } from '../../core/dispose'
 import { InteractionList } from '../../core/interact'
-import { silentAudioFrame, type Action, type SceneDescriptor, type SceneInstance } from '../../core/scene'
+import { deskActions } from '../../core/desk'
+import { eyeHeight, silentAudioFrame, type Action, type SceneDescriptor, type SceneInstance } from '../../core/scene'
 import { createCloudSeaAndPeaks } from './clouds'
 import { buildPicnic, kiteTarget } from './picnic'
 import { balloonFlight } from './balloons'
@@ -18,6 +19,7 @@ import {
   highlandScopeYaw,
   highlandSeats,
   logbookPos,
+  weatherDesk,
 } from './structures'
 import { floor, ground, inObservatory, makeHighlandTerrain, onOverlook, pathX, surface } from './terrain'
 
@@ -71,7 +73,6 @@ export function createHighlandScene(scene: T.Scene): SceneInstance & {
   const bellTarget = new T.Vector3(bellPos[0], bellPos[1] + 1.55, bellPos[2])
   const scopeTarget = new T.Vector3(highlandScopePos[0], highlandScopePos[1] + 1.44, highlandScopePos[2])
   const doorTarget = new T.Vector3(cabinDoorHinge[0], cabinDoorHinge[1] + 1.15, cabinDoorHinge[2] + 0.69)
-  const logTarget = new T.Vector3(logbookPos[0], logbookPos[1] + 0.86, logbookPos[2])
   const beaconTarget = new T.Vector3(beaconSwitchPos[0], beaconSwitchPos[1] + 1.2, beaconSwitchPos[2])
 
   const inside = (eye: T.Vector3) => inObservatory(eye.x, eye.z)
@@ -132,14 +133,10 @@ export function createHighlandScene(scene: T.Scene): SceneInstance & {
         return { kind: 'toast', text: doorAngle ? '气象屋木门已打开' : '气象屋木门已关上' }
       },
     },
-    {
-      point: logTarget,
-      range: 2.8,
-      radius: 0.58,
-      when: inside,
-      label: () => '翻阅气象观测日志',
-      use: () => ({ kind: 'note', text: weatherLogs[page++ % weatherLogs.length] }),
-    },
+    ...deskActions(weatherDesk, inside, {
+      label: '翻阅气象观测日志',
+      read: () => weatherLogs[page++ % weatherLogs.length],
+    }),
     {
       point: beaconTarget,
       range: 2.8,
@@ -162,7 +159,7 @@ export function createHighlandScene(scene: T.Scene): SceneInstance & {
       label: () => (position[2] > 0 ? '坐下看风车' : '坐下看云海'),
       use: () => ({
         kind: 'sit',
-        eye: new T.Vector3(position[0], position[1] + 1.24, position[2]),
+        eye: new T.Vector3(position[0], position[1] + eyeHeight.seated, position[2]),
         yaw,
         pitch: position[2] > 0 ? 0.53 : -0.035,
       }),

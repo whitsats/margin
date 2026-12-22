@@ -32,7 +32,8 @@ void main() {
   // inconsistent normals even on a perfectly flat desk.
   vec2 centre = (floor(vUv/pixel+.001)+.5)*pixel;
   vec3 P = viewPoint(centre);
-  vec3 col = texture2D(imageTex,vUv).rgb;
+  vec4 surface = texture2D(imageTex,vUv);
+  vec3 col = surface.rgb;
   float occ = 0.;
   if (-P.z < 42.) {
     vec3 dx = toward(P,centre,vec2(pixel.x,0.));
@@ -51,6 +52,10 @@ void main() {
       vec3 v = viewPoint(uv)-P;
       float rr = dot(v,v) + 1e-7;
       float facing = max(0., dot(N,v)*inversesqrt(rr)-.075);
+      // Neighbouring faces of a continuous hillside aren't two objects
+      // touching. Keep the contact from stones, grass and posts on the hill.
+      if (surface.a < .95 && facing > 0.)
+        facing *= smoothstep(.22,.86,texture2D(imageTex,uv).a);
       occ += facing * max(0.,1.-rr/(range*range));
       dir = mat2(-.73737,.67549,-.67549,-.73737)*dir;
     }

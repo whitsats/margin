@@ -56,11 +56,17 @@ export function mobileFullscreen() {
   return button
 }
 
-export function prompt(label?: string) {
-  const button = get('#action')
+function setHint(button: HTMLElement, label?: string) {
   if (button.hidden === !!label) button.hidden = !label
-  const text = get('#action span')
-  if (label && text.textContent !== label) text.textContent = label
+  if (label) {
+    const text = button.querySelector('span')!
+    if (text.textContent !== label) text.textContent = label
+  }
+}
+
+export function prompt(action?: string, reading?: string) {
+  setHint(get('#action'), action)
+  setHint(get('#read'), reading)
 }
 
 export function controls(

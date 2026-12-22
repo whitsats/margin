@@ -4,8 +4,9 @@ import { createAtmosphere } from '../../core/atmosphere'
 import { ColliderSet } from '../../core/craft'
 import { disposeScene } from '../../core/dispose'
 import { InteractionList } from '../../core/interact'
-import { silentAudioFrame, type Action, type SceneDescriptor, type SceneInstance } from '../../core/scene'
-import { buildStationArchitecture, doorHinge, notebookPos, radioPos, stationSeats, stovePos } from './architecture'
+import { deskActions } from '../../core/desk'
+import { eyeHeight, silentAudioFrame, type Action, type SceneDescriptor, type SceneInstance } from '../../core/scene'
+import { buildStationArchitecture, doorHinge, guestDesk, notebookPos, radioPos, stationSeats, stovePos } from './architecture'
 import {
   floor,
   ground,
@@ -79,7 +80,6 @@ export function createStationScene(scene: T.Scene): SceneInstance & {
 
   const stoveTarget = new T.Vector3(stovePos[0] + 0.15, stovePos[1] + 0.65, stovePos[2])
   const radioTarget = new T.Vector3(radioPos[0], radioPos[1] + 0.96, radioPos[2])
-  const noteTarget = new T.Vector3(notebookPos[0], notebookPos[1] + 0.9, notebookPos[2])
   const doorTarget = new T.Vector3(doorHinge[0], doorHinge[1] + 1.15, doorHinge[2] + 0.7)
 
   const inside = (eye: T.Vector3) => inWaitingRoom(eye.x, eye.z)
@@ -100,14 +100,10 @@ export function createStationScene(scene: T.Scene): SceneInstance & {
         return toast(stoveLit ? '炭火暖炉重新燃起' : '炭火暖炉已封好')
       },
     },
-    {
-      point: noteTarget,
-      range: 2.6,
-      radius: 0.52,
-      when: inside,
-      label: () => '翻开候车室留言本',
-      use: () => ({ kind: 'note', text: guestNotes[page++ % guestNotes.length] }),
-    },
+    ...deskActions(guestDesk, inside, {
+      label: '翻开候车室留言本',
+      read: () => guestNotes[page++ % guestNotes.length],
+    }),
     {
       point: radioTarget,
       range: 2.8,
@@ -143,7 +139,7 @@ export function createStationScene(scene: T.Scene): SceneInstance & {
       label: () => '在月台长椅坐下',
       use: () => ({
         kind: 'sit',
-        eye: new T.Vector3(position[0], position[1] + 1.24, position[2]),
+        eye: new T.Vector3(position[0], position[1] + eyeHeight.seated, position[2]),
         yaw: position[0] > 0 ? yaw : position[2] > 0 ? -1.0 : -2.19,
         pitch: position[0] > 0 ? -0.215 : 0.04,
       }),
