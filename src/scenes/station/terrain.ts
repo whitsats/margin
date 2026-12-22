@@ -4,7 +4,8 @@ import { LeafLayers } from '../../core/leafLayers'
 import { terrainEdge, valleyRim } from '../../core/extent'
 import * as T from 'three'
 import { shadeFoot } from '../../core/stone'
-import { buildMountainRange, buildRusticFence, type ColliderSet } from '../../core/craft'
+import { buildMountainRange } from '../../core/mountains'
+import { buildRusticFence, type ColliderSet } from '../../core/craft'
 import { createBarkMaterial, createBiomeCanopyMaterial } from '../../core/foliage'
 import type { Surface } from '../../core/scene'
 import { Batch, clamp, mix, random, smooth, type XYZ } from '../../core/shapes'
@@ -87,7 +88,22 @@ function rawLand(x: number, z: number): number {
     1.85 * Math.sin(x * 0.59 + z * 0.16) +
     2.58 * Math.sin(x * 0.27 - z * 0.31) +
     0.58 * Math.cos(z * 0.89 - x * 0.9)
-  return y + crest * (0.72 + 0.28 * smooth(6, 22, railDist) + cut * 0.057)
+  // Ease the high cuts down into saddles before the distant skyline.
+  // The gallery sits in a snow-covered bank on either side of the rails.
+  const pass = smooth(58, 93, Math.hypot(x - 4, z))
+  const shelf =
+    1.7 * Math.sin(0.38 * x + 0.16 * z) +
+    1.26 * Math.cos(0.44 * z - 0.33 * x) +
+    0.71 * Math.sin(0.88 * x - 0.39 * z)
+  y += pass * pass * (shelf - 0.86 * Math.abs(cut)) * smooth(8, 34, railDist)
+  const shoulder = smooth(2.25, 7.9, railDist) * smooth(20, 7, railDist) * smooth(75.5, 85, Math.abs(z))
+  const rise = 4.24 * shoulder * (1 + 0.11 * Math.cos(z * 0.53 + x * 0.86))
+  y += crest * (0.59 + 0.18 * smooth(6, 22, railDist) + cut * 0.035) - pass * rimCliff * 0.27 + rise
+  // Keep the rails level inside the entire bore, including the far end
+  // where the outer valley ridge used to come up through the sleepers.
+  const bore = smooth(80, 84, Math.abs(z)) * (1 - smooth(7.2, 14, railDist))
+  y = mix(y, Math.min(y, 8.28 + 0.09 * railDist + 0.6 * Math.sin(0.26 * z - 0.47 * x)), bore)
+  return mix(2, mix(y, 1.5, smooth(99, 115, Math.max(Math.abs(x), Math.abs(z)))), smooth(2.65, 4.9, railDist))
 }
 
 const edge = terrainEdge
@@ -174,7 +190,7 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
   const colors: number[] = []
   const rand = random(311)
   const c = new T.Color()
-  const snowBright = new T.Color(0xf0f6fc)
+  const snowBright = new T.Color(0xe7f0fa)
   const snowShade = new T.Color(0xc2d6ea)
   const laneTrack = new T.Color(0xcbd7e5)
   const rock = new T.Color(0x556475)
@@ -198,7 +214,10 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
     c.lerp(ballast, railMask * 0.85)
     c.lerp(ballastSnow, railMask * (0.22 + 0.22 * rand()))
     c.multiplyScalar(0.94 + rand() * 0.1)
-    mask.set([smooth(2.35, 1.05, laneDist), Math.max(railMask, smooth(0.65, 1.32, steep)), 0], 3 * i)
+    mask.set(
+      [smooth(2.35, 1.05, laneDist), Math.max(railMask, smooth(0.65, 1.32, steep)), 1 / Math.hypot(1, steep)],
+      3 * i,
+    )
     colors.push(c.r, c.g, c.b)
   }
 
@@ -215,7 +234,7 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
     [
       [-165, -135, 78, 151],
       [-72, -185, 89, 137],
-      [35, -195, 91, 125],
+      [48, -195, 104, 132],
       [148, -145, 81, 137],
       [175, -28, 84, 162],
       [158, 108, 88, 144],
@@ -228,6 +247,7 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
       mid: 0x7388a0,
       cap: 0xe3eef9,
       baseY: 2,
+      grain: terrain.material.map!,
       seed: 350,
       snowy: true,
     },
@@ -330,6 +350,11 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
   cluster(3, 18).drift(13, 32, () => 2.94, ground)
   cluster(6, 18).drift(13, 31, () => 6.26, ground)
   cluster(-2, 18).drift(12, 26, (z) => pathX(z) - 1.77, ground)
+  // Snow gathers along the platform base and on the windward shoulder.
+  // Stop before the crossing boards and leave the inner rails exposed.
+  cluster(4, -4).drift(-21, 8, () => 2.69, ground)
+  cluster(4, -4).drift(-28, 8, (z) => 6.55 + 0.14 * Math.sin(z * 0.43), ground)
+  cluster(-3, -7).drift(-19, -8, () => -2.65, ground)
   shadeFoot(g, snowmanX, 18, 1.15, 0.32)
 
   // Short rustic snow-capped wooden roadside guide rails only along the entry lane (ZERO enclosing cages!).

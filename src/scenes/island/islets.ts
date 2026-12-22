@@ -5,7 +5,7 @@ import { random } from '../../core/shapes'
 
 // The old stacks used a single cone per distant tree. Build their coastline,
 // ledges and crown together, sampling the same surface for each pine root.
-export function offshore(scene: T.Scene, stacks: number[][], leaves: T.Material) {
+export function offshore(scene: T.Scene, stacks: number[][], leaves: T.Material, stone: T.MeshLambertMaterial) {
   const foliage = new FoliageCell(885)
   const rnd = random(501)
   const plants = new Model(true)
@@ -17,8 +17,8 @@ export function offshore(scene: T.Scene, stacks: number[][], leaves: T.Material)
     meadow = new T.Color(0x557b44)
   stacks.forEach(([x, z, r, h], id) => {
     const start = positions.length / 3
-    const sides = id === 0 ? 104 : 64,
-      rows = id === 0 ? 27 : 15
+    const sides = id === 0 ? 104 : 80,
+      rows = id === 0 ? 27 : 22
     const p = (a: number, t: number): Point => {
       const u = a + id * 7.93
       const ledge =
@@ -26,9 +26,14 @@ export function offshore(scene: T.Scene, stacks: number[][], leaves: T.Material)
         0.077 * Math.cos(8 * u - 1.37 * t) +
         0.043 * Math.cos(17 * u + 0.7 * t) +
         0.03 * Math.sin(33 * u - t)
-      const rd = r * (1 + ledge) * (1 - t ** 2.48) * (0.99 + 0.03 * Math.cos(23 * t))
-      const shoulder = Math.sin(4 * u + t * 4) * 0.17 + t * 0.061 * Math.sin(11 * u + t * 7)
-      const alt = h * (1.14 * t + 0.112 * Math.sin(8 * t) + 4 * t * (1 - t) * shoulder)
+      // Vary the inclination and height of each shelf. The shore mask,
+      // foot boulders and roots above still use this exact profile.
+      const bedding = 23 * t + 1.7 * Math.sin(3 * u) + id
+      const lip = 0.031 * Math.cos(bedding) + 0.017 * Math.sin(2 * bedding + u)
+      const taper = 2.42 + 0.5 * Math.sin(id * 2.38)
+      const rd = r * (1 + ledge) * (1 - t ** taper) * (0.99 + lip)
+      const shoulder = Math.sin(4 * u + t * 4) * 0.14 + t * 0.067 * Math.sin(11 * u + t * 7)
+      const alt = h * (1.16 * t + 0.075 * Math.sin(8 * t) + 4 * t * (1 - t) * shoulder)
       return [x + rd * Math.sin(a) + t * r * 0.12, alt - 0.91, z + 0.86 * rd * Math.cos(a)]
     }
     for (let j = 0; j <= rows; j++)
@@ -57,8 +62,8 @@ export function offshore(scene: T.Scene, stacks: number[][], leaves: T.Material)
         const w = r * (0.055 + 0.079 * rnd())
         plants.stone(0x46595d, [edge[0], 0.26, edge[2]], [w, w * (0.31 + rnd() * 0.58), w], a, true)
       }
-      // The shoreline shader now follows the actual cliff base. Keep the
-      // planting seed independent of the removed decorative foam patches.
+      // Keep the seed of the telescope's foreground islet independent of
+      // the older hand-placed foam patches.
       if (rnd() < 0.32) rnd()
     }
     for (let j = 0; j < (id === 0 ? 148 : 48); j++) {
@@ -112,37 +117,29 @@ export function offshore(scene: T.Scene, stacks: number[][], leaves: T.Material)
   g.setIndex(index)
   g.computeVertexNormals()
   // Keep the offshore geology legible while retaining denser night haze.
-  const mat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
-  mat.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <fog_vertex>',
-      `
-      #include <fog_vertex>
-      #ifdef USE_FOG
-        vFogDepth*=.71;
-      #endif
-    `,
-    )
+  function offshoreHaze(source: T.Material) {
+    const mat = source.clone()
+    mat.onBeforeCompile = (shader, renderer) => {
+      source.onBeforeCompile(shader, renderer)
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <fog_vertex>',
+        `
+        #include <fog_vertex>
+        #ifdef USE_FOG
+          vFogDepth*=.64;
+        #endif
+      `,
+      )
+    }
+    mat.customProgramCacheKey = () => 'offshore-' + source.customProgramCacheKey()
+    return mat
   }
-  const shelf = new T.Mesh(g, mat)
+  // Continue the mainland's weathering and tidal stain around every islet.
+  const cliffs = offshoreHaze(stone)
+  cliffs.side = T.DoubleSide
+  const shelf = new T.Mesh(g, cliffs)
   shelf.name = 'offshore-cliffs'
   scene.add(shelf)
-  plants.build(scene, false, mat)
-  const crowns = leaves.clone()
-  // Apply the same haze as the cliffs under the trees, while sharing
-  // the canopy atlas and the island's wind clock.
-  crowns.onBeforeCompile = (shader, renderer) => {
-    leaves.onBeforeCompile(shader, renderer)
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <fog_vertex>',
-      `
-      #include <fog_vertex>
-      #ifdef USE_FOG
-        vFogDepth*=.71;
-      #endif
-    `,
-    )
-  }
-  crowns.customProgramCacheKey = () => 'offshore-' + leaves.customProgramCacheKey()
-  foliage.finish(scene, mat, crowns)
+  plants.build(scene, false, cliffs).name = 'offshore-rocks'
+  foliage.finish(scene, offshoreHaze(new T.MeshLambertMaterial({ vertexColors: true })), offshoreHaze(leaves))
 }

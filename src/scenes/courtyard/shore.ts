@@ -1,15 +1,71 @@
 import * as T from 'three'
 import { random, smooth, type Batch, type XYZ } from '../../core/shapes'
 
+export type Pad = [x: number, z: number, radius: number]
+export type BankStone = { x: number; z: number; radius: number; turn: number; squash: number }
+
+const resolution = 24
+export const poolWidth = 24,
+  poolLength = 18
+
+// Each texel holds the water column, proximity to rock or timber and
+// floating plant shade. Sample the same triangles as the player's feet.
+export function pondBed(
+  ground: (x: number, z: number) => number,
+  water: number,
+  stones: BankStone[],
+  pads: Pad[],
+  piers: number[][],
+) {
+  const width = poolWidth * resolution,
+    height = poolLength * resolution
+  const data = new Uint8ClampedArray(width * height * 4)
+  for (let j = 0; j < height; j++)
+    for (let i = 0; i < width; i++) {
+      const x = (i + 0.5) / resolution - poolWidth / 2
+      const z = (j + 0.5) / resolution - poolLength / 2 - 2.5
+      const k = 4 * (j * width + i)
+      data[k] = 160 * (water - ground(x, z))
+      data[k + 3] = 255
+    }
+  function mark(x: number, z: number, r: number, turn: number, squash: number, channel: number) {
+    const cx = (x + poolWidth / 2) * resolution - 0.5,
+      cz = (z + 2.5 + poolLength / 2) * resolution - 0.5
+    const radius = r * resolution
+    const span = Math.ceil(1.6 * radius) + 2
+    const c = Math.cos(turn),
+      s = Math.sin(turn)
+    for (let j = Math.max(0, Math.floor(cz - span)); j <= Math.min(height - 1, cz + span); j++) {
+      for (let i = Math.max(0, Math.floor(cx - span)); i <= Math.min(width - 1, cx + span); i++) {
+        const u = (i - cx) * c - (j - cz) * s,
+          v = (j - cz) * c + (i - cx) * s
+        const d = Math.hypot(u, v / squash)
+        const k = 4 * (j * width + i) + channel
+        data[k] = Math.max(data[k], 255 * smooth(radius * 1.58 + 1, radius * 0.74, d))
+      }
+    }
+  }
+  for (const { x, z, radius, turn, squash } of stones) mark(x, z, radius, turn, squash, 1)
+  for (const [x, z] of piers) mark(x, z, 0.149, 0, 1, 1)
+  for (const [x, z, r] of pads) mark(x, z, r, 0, 0.94, 2)
+  const map = new T.DataTexture(new Uint8Array(data.buffer), width, height)
+  map.generateMipmaps = true
+  map.minFilter = T.LinearMipmapLinearFilter
+  map.magFilter = T.LinearFilter
+  map.needsUpdate = true
+  return map
+}
+
 // Bake the mineral wash, moss patches and damp waterline into one static shoreline.
 export function createBank(water: number, ground: (x: number, z: number) => number) {
   const positions: number[] = [],
     colors: number[] = [],
     uv: number[] = [],
     indices: number[] = []
+  const stones: BankStone[] = []
   const rnd = random(907)
   const granite = [0x737c7b, 0x877f70, 0x75766a, 0x686966, 0x939083]
-  const moss = new T.Color(0x819843)
+  const moss = new T.Color(0x727d3d)
   const tint = new T.Color()
   // Shared rings leave broad smooth faces between a worn crown and a sunken foot.
   const profile = [
@@ -22,17 +78,20 @@ export function createBank(water: number, ground: (x: number, z: number) => numb
   ]
   function stone(x: number, z: number, r: number, turn: number, patch: number) {
     const small = r < 0.26
-    const n = small ? 7 : 14
+    const n = small ? 8 : 21
     const base = new T.Color(granite[Math.floor(rnd() * granite.length)])
     const h = r * (0.27 + rnd() * 0.33)
     const y = ground(x, z) + h * 0.05
     const start = positions.length / 3
+    if (y - h * 1.5 < water + 0.14 && y + h > water - 0.14)
+      stones.push({ x, z, radius: r, turn, squash: 0.58 + 0.26 * patch })
     const vertex = (dx: number, dz: number, t: number) => {
       const px = x + dx,
         pz = z + dz
-      const py = y + h * t + 0.09 * dx - 0.065 * dz
+      const sink = Math.min(0, ground(px, pz) - y)
+      const py = y + h * t + 0.09 * dx - 0.065 * dz + sink * smooth(0.56, -0.74, t)
       const stain = Math.sin(7 * px + 3 * pz) * 0.19 + Math.cos(11 * pz - 4 * px) * 0.15
-      const cover = small ? 0 : smooth(0.24, 0.72, t + stain - patch * 0.65)
+      const cover = small ? 0 : smooth(0.45, 0.87, t + stain - patch * 0.56) * 0.82
       tint
         .copy(base)
         .lerp(moss, cover)
@@ -61,6 +120,10 @@ export function createBank(water: number, ground: (x: number, z: number) => numb
     for (let i = 0; i < n; i++) indices.push(top, top - n + i, top - n + ((i + 1) % n))
   }
   return {
+    stones,
+    gravel(x: number, z: number, r: number, turn: number) {
+      stone(x, z, r, turn, rnd())
+    },
     place(x: number, z: number, size: number, turn: number, patch: number) {
       // Leave gaps between outcrops and tuck smaller pebbles into the shallows.
       stone(x, z, size > 0.72 ? size : size * (0.42 + rnd() * 0.5), turn, patch)
@@ -78,9 +141,15 @@ export function createBank(water: number, ground: (x: number, z: number) => numb
       geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
       geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
       geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
+      // The bank shares the garden shader. Supply its mineral mask for
+      // every vertex, including the tiny stones visible through the water.
+      const bands = new Float32Array(positions.length)
+      for (let i = 1; i < bands.length; i += 3) bands[i] = 0.91
+      geo.setAttribute('soil', new T.BufferAttribute(bands, 3))
       geo.setIndex(indices)
       geo.computeVertexNormals()
       const mesh = new T.Mesh(geo, material)
+      mesh.name = 'pond-bank'
       mesh.receiveShadow = true
       scene.add(mesh)
     },

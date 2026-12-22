@@ -162,6 +162,9 @@ export class LeafLayers {
     const collect: typeof previous = (...args) => {
       previous.apply(scene, args)
       const camera = args[2]
+      // A secondary camera without the near leaves must not replace the
+      // instance selection of the walking camera mid-frame.
+      if (!camera.layers.test(batches[0].mesh.layers)) return
       eye.setFromMatrixPosition(camera.matrixWorld)
       if (last.distanceToSquared(eye) >= 0.25) {
         last.copy(eye)

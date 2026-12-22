@@ -66,7 +66,7 @@ export function createCourtyardScene(scene: T.Scene): SceneInstance & {
   })
 
   const flora = makeCourtyardTerrain(scene, colliders)
-  const pond = createPondAndLeaves(scene, sky)
+  const pond = createPondAndLeaves(scene, sky, flora.stones)
   const arch = buildCourtyardArchitecture(scene, colliders)
 
   let lanternsLit = true

@@ -6,6 +6,7 @@ import type { SceneDescriptor, SceneInstance } from './core/scene'
 import { Walker } from './player'
 import { ViewMotion } from './player/viewMotion'
 import { findScene, scenes } from './scenes'
+import { keyContrast } from './ui/keyContrast'
 import { announce, controls, dismiss, get, prompt } from './ui'
 
 type Screen = 'intro' | 'walk' | 'album' | 'pause' | 'note'
@@ -443,6 +444,7 @@ function start() {
   resize()
 
   const overlay = get('#hud')
+  const updateKeys = keyContrast(renderer, get('#keys'))
   let resting = false
   let lastShadowTime = 0
   let prev = performance.now(),
@@ -508,7 +510,8 @@ function start() {
       shadowAnchor.copy(eye)
     }
     changed = false
-    drawView(scene, camera)
+    const frame = drawView(scene, camera)
+    if (!overlay.hidden) updateKeys(now, frame)
     if (shutter) {
       shutter = false
       if (isWalking() && photo) {

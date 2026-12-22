@@ -1,3 +1,4 @@
+import { mistAtRim, type CloudField } from './bank'
 import { trailEdges } from '../../core/verge'
 import { GroveShadows } from '../../core/shade'
 import { LeafLayers } from '../../core/leafLayers'
@@ -199,7 +200,7 @@ function alpineFlower() {
   return g
 }
 
-export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet) {
+export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, bank: CloudField) {
   const g = new T.PlaneGeometry(edge * 2, edge * 2, size - 1, size - 1)
   g.rotateX(-Math.PI / 2)
   const pos = g.attributes.position
@@ -228,17 +229,24 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet) {
   }
 
   g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-  const visible: number[] = []
+  const visible: number[] = [],
+    rim: number[] = []
   const indices = g.index!.array
   for (let i = 0; i < indices.length; i += 3) {
     const a = indices[i],
       b = indices[i + 1],
       d = indices[i + 2]
-    if (heights[a] > 11 || heights[b] > 11 || heights[d] > 11) visible.push(a, b, d)
+    if (Math.max(heights[a], heights[b], heights[d]) <= 11) continue
+    const group = Math.min(heights[a], heights[b], heights[d]) < 24.5 ? rim : visible
+    group.push(a, b, d)
   }
-  g.setIndex(visible)
+  g.setIndex(visible.concat(rim))
+  g.addGroup(0, visible.length, 0)
+  g.addGroup(visible.length, rim.length, 1)
   g.computeVertexNormals()
-  const terrain = new T.Mesh(g, groundMaterial(g, 'highland', mask))
+  const land = groundMaterial(g, 'highland', mask)
+  const terrain = new T.Mesh(g, [land, mistAtRim(land, bank)])
+  terrain.renderOrder = -1
   shadeFoot(g, -11.5, 4, 5.6, 0.6)
   shadeFoot(g, 17.5, -14, 5.2, 0.6)
   shadeFoot(g, -34, -14, 5.2, 0.6)

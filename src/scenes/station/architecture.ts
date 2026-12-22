@@ -3,6 +3,7 @@ import { book, budVase, fountainPen, suitcase } from '../../core/props'
 import { curtains } from '../../core/linen'
 import { steam } from '../../core/steam'
 import { hearth } from './hearth'
+import { snowGalleries } from './gallery'
 import { trackwork } from './runningGear'
 import { deskLampBase, panelDoor, postFoot, postCap } from '../../core/details'
 import { print } from '../../core/prints'
@@ -68,26 +69,7 @@ export function buildStationArchitecture(scene: T.Scene, colliders: ColliderSet)
   const platformLights: T.PointLight[] = []
 
   trackwork(m, colliders, shade)
-  // Snow galleries mark both ends of the traversable railway in the valley.
-  for (const side of [-1, 1]) {
-    const z = side * 81
-    m.at([4.6, 2, z], side > 0 ? Math.PI : 0, () => {
-      for (const sign of [-1, 1]) {
-        const x = sign * 2.66
-        m.box(0x3a3d42, [x, 2.4, -6], [1.1, 5.8, 12])
-        for (let i = 0; i < 9; i++) {
-          m.box(i % 2 ? 0x68727b : 0x626873, [x, i * 0.56 + 0.26, 0.05], [1.22, 0.55, 0.5])
-        }
-        m.box(0x68727b, [sign * 4, 1.65, -0.74], [1.75, 4, 1.5])
-        m.box(0xdfeaf5, [sign * 4, 3.72, -0.74], [1.83, 0.18, 1.62])
-      }
-      m.box(0x3a3d42, [0, 5.44, -5.8], [6.54, 0.9, 12.3])
-      m.box(0xe4f3ff, [0, 5.96, -5.8], [6.7, 0.23, 12.5])
-      m.box(0x18232b, [0, 2.5, -10.5], [4.5, 5.5, 0.2])
-    })
-    colliders.segment(-0.25, z, 9.45, z)
-    for (const x of [-0.25, 9.45]) colliders.segment(x, z, x, side * 94)
-  }
+  snowGalleries(scene, colliders)
   // Open walkable wooden level crossing boards spanning across the rails at z = 8.8..12.6!
   for (let i = 0; i < 11; i++) {
     const cz = 8.98 + i * 0.35

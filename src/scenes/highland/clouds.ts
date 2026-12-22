@@ -1,76 +1,156 @@
 import * as T from 'three'
 import type { SkyController, Triple } from '../../core/atmosphere'
-import { Batch, random } from '../../core/shapes'
-
-const cloudBillowGLSL = `
-float cloudBillow(vec2 xz, float t){
-  vec2 drift=xz+vec2(1.44,-.74)*t;
-  float w1 = sin(drift.x * 0.024) * cos(drift.y * 0.022);
-  float w2 = sin((drift.x * 0.7 - drift.y * 0.5) * 0.055) * 0.6;
-  float w3 = cos(drift.x * 0.08 + drift.y * 0.07 + t * 0.019) * 0.35;
-  return w1 * 2.6 + w2 * 1.6 + w3 * 0.9;
-}`
+import { ridgeProfile } from '../../core/mountains'
+import { billows, cloudField, type CloudField } from './bank'
 
 const cloudSeaVert = `
 varying vec3 worldPos;
-varying float billow;
-uniform float time;
-${cloudBillowGLSL}
+${cloudField}
 void main(){
-  vec3 p = position;
-  billow = cloudBillow(p.xz, time);
-  p.y += billow;
-  vec4 wp = modelMatrix * vec4(p, 1.);
-  worldPos = wp.xyz;
-  gl_Position = projectionMatrix * viewMatrix * wp;
+  worldPos = vec3(position.x,bankAt(position.xz).x,position.z);
+  gl_Position = projectionMatrix * viewMatrix * vec4(worldPos,1.);
 }`
 
 const cloudSeaFrag = `
 varying vec3 worldPos;
-varying float billow;
-uniform sampler2D tex;
 uniform vec3 sun, horizon, topColor, shadeColor;
-uniform float time, night;
-float n(vec2 p){
-  vec2 f = fract(p);
-  return texture2D(tex, (floor(p) + f * f * (3. - 2. * f) + .5) / 256.).r;
-}
-float fbm(vec2 p){
-  float v = .54 * n(p);
-  mat2 m = mat2(1.68, -1.12, 1.12, 1.68);
-  v += .28 * n(m * p);
-  v += .18 * n(m * m * p);
-  return v;
-}
+uniform float night;
+${cloudField}
 void main(){
-  vec2 uv = worldPos.xz * 0.015 + vec2(time * 0.022, -time * 0.012);
-  vec2 warp = vec2(fbm(uv * 2.0), fbm(uv * 1.8 + 4.2)) * 0.55;
-  float puff = fbm(uv + warp);
-  float puff2 = fbm(uv * 2.4 - warp * 0.4 + time * 0.015);
-  float ridge = smoothstep(0.24, 0.78, puff * 0.65 + puff2 * 0.35 + billow * 0.065);
-  float side = fbm(uv + warp + .155*sun.xz);
-  float contour= smoothstep(.12,.76,puff2)*(.24+.76*ridge);
-  vec3 col = mix(shadeColor, topColor, clamp(ridge*.84+.14*contour+(puff-side)*.91,0.,1.));
-  vec3 viewDir = normalize(worldPos - cameraPosition);
-  float sunGlint = pow(max(0., dot(normalize(viewDir.xz), normalize(sun.xz))), 5.) * (1. - night * 0.68);
-  col += mix(vec3(1.0, 0.94, 0.8), vec3(0.45, 0.64, 0.88), night) * sunGlint * ridge * 0.3;
-  float dist = length(worldPos - cameraPosition);
-  col = mix(col, horizon, smoothstep(140., 460., dist) * 0.84);
-  gl_FragColor = sRGBTransferEOTF(vec4(col, 1.));
+  vec2 p=worldPos.xz;
+  vec4 cloud=bankAt(p);
+  vec3 ray=worldPos-cameraPosition;
+  float dist=length(ray);
+  vec3 viewDir=ray/dist;
+
+  // Broad daylight from above, a cool underside and soft shadows cast by
+  // the next crest. Fine wisps advect a little faster than the body.
+  vec2 q=roll*(p+vec2(1.02,-.43)*bankClock)/27.;
+  vec3 curl=texture2D(bankMap,q+cloud.x*.006).rgb;
+  vec2 slope=cloud.yz+.21*((curl.gb-.502)*roll);
+  vec3 normal=normalize(vec3(slope.x*1.53,1.,slope.y*1.53));
+  float rim=bankAt(p+sun.xz*8.).x-cloud.x;
+  float occlusion=smoothstep(-1.,3.6,rim-sun.y*2.);
+  float soft=smoothstep(3.6,8.9,cloud.w+.8*(curl.r-.44));
+  float light=dot(normal,sun)-.56*sun.y;
+  float amount=clamp(.11+.61*soft+.4*light-.24*occlusion,0.,1.);
+  vec3 col=mix(shadeColor,topColor,amount);
+  float glow=pow(max(0.,dot(viewDir,sun)),5.)*(1.-.68*night);
+  col=mix(col,topColor,(.12+.51*soft)*glow);
+  col=mix(col,horizon,.86*smoothstep(94.,380.,dist));
+  gl_FragColor=sRGBTransferEOTF(vec4(col,1.));
   #include <colorspace_fragment>
 }`
 
-// Both ranges wrap around the plateau. Angular frequencies are integral so
-// that the elevation, gullies and lighting join across the north seam.
-function distantPeaks(scene: T.Scene, sky: SkyController, light: T.Color, shade: T.Color) {
+const rockFrag = `
+uniform vec3 horizon, light, shade, sun;
+uniform float night;
+uniform sampler2D tex;
+varying vec3 p, n;
+${cloudField}
+float grain(vec2 q) {
+  vec2 s=fract(q);
+  return texture2D(tex,(floor(q)+s*s*(3.-2.*s)+.5)/256.).r;
+}
+void main() {
+  float d=length(p.xz);
+  float depth=smoothstep(140.,357.,d);
+  float above=p.y-bankAt(p.xz).x;
+  float mist=grain(p.xz*.031+vec2(.024,-.009)*bankClock);
+  float base=above-4.8*mist;
+  float alpha=smoothstep(.9,17.,base);
+  if(alpha<.002) discard;
+
+  // Tilt the strata through world space so snow can catch on individual
+  // shelves, run into shaded gullies and leave exposed rock on steep faces.
+  vec2 uv=p.xz+vec2(.27,-.36)*p.y;
+  float seams=grain(uv*.081);
+  float vein=grain(vec2(.18*p.x+.12*p.z,.31*p.y+.052*p.x-.056*p.z+seams));
+  float grit=grain(uv*1.12+vein*2.)-.5;
+  float relief=(seams-.5)*.62+(vein-.5)*.68+.48*grit;
+  vec3 N=normalize(n+vec3(.26*relief,.18*(vein-.5),-.11*grit));
+  float exposure=dot(N,sun);
+  float sunlit=smoothstep(-.27,.87,exposure+.3*relief);
+  float freeze=p.y-54.-19.*depth+6.*relief+1.65*grit-4.*exposure;
+  float snow=smoothstep(-6.,5.,freeze)*smoothstep(.41,.64,N.y+.14*relief+.003*freeze);
+  vec3 rock=shade*mix(vec3(.33,.4,.54),vec3(.83,.78,.78),sunlit);
+  float dusk=1.-smoothstep(.03,.34,abs(night-.45));
+  float crest=smoothstep(54.,92.,p.y);
+  float alpenglow=dusk*crest*smoothstep(-.42,.54,exposure+.26*N.y);
+  vec3 ice=mix(shade*vec3(.66,.76,.95),light,.22+.74*sunlit);
+  ice=mix(ice,light,.68*alpenglow);
+  vec3 cliff=mix(rock,ice,snow)*(.99+.16*relief);
+  float clarity=smoothstep(.3,34.,base+3.*vein)*mix(.94,.62,depth);
+  vec3 haze=mix(mix(shade,light,.6),mix(horizon,shade,.4),smoothstep(5.,45.,base));
+  gl_FragColor=sRGBTransferEOTF(vec4(mix(haze,cliff,clarity),alpha));
+  #include <colorspace_fragment>
+}`
+
+function ridgeGeometry(layer: number) {
+  const noise = ridgeProfile(23 + layer * 287)
+  const positions: number[] = [],
+    indices: number[] = []
+  const columns = [720, 1248, 1184][layer],
+    rows = [19, 28, 24][layer]
+  for (let j = 0; j <= rows; j++) {
+    const t = j / rows,
+      foot = 1 - t
+    for (let i = 0; i < columns; i++) {
+      const a = (i * Math.PI * 2) / columns
+      const u = a + 0.13 * foot * noise(a + 0.43 * t, 7) + 0.027 * foot * noise(a - 0.17 * t, 26)
+      const g = u + layer * 1.234 + 0.63
+      const crags =
+        9.8 * noise(g, 27, 0.71) + 6.2 * noise(g, 63, 0.8) + 3.7 * noise(g, 142, 0.81) + 1.68 * noise(g, 312, 0.94)
+      const pass = 13 * noise(g, 7) + 9.2 * noise(g, 15, 0.54)
+      // A long west shoulder and a short east face, with a lower notch
+      // towards the sunrise. Spreading the base breaks up parallel fluting.
+      const x = Math.atan2(Math.sin(u + 0.214), Math.cos(u + 0.214))
+      const slope = x < 0 ? 0.41 : 0.235
+      const spire = Math.max(0, 1 - Math.abs(x) / (slope + 0.22 * foot))
+      const notch = Math.max(0, 1 - Math.abs(x - 0.36) / 0.32)
+      const spur = Math.max(0, 1 - Math.abs(x - 0.52) / 0.14)
+      const summit =
+        [26, 47, 80][layer] +
+        (pass + crags) * [0.86, 1, 1.34][layer] +
+        [0, 48, 12][layer] * spire +
+        [0, -19, 15][layer] * notch +
+        [0, 0, 19][layer] * spur
+      const ledges =
+        10.2 * noise(g + 0.23 * t, 18, 0.8) +
+        6.2 * noise(g - 0.115 * t, 42, 0.83) +
+        2.65 * noise(g + 0.1 * t, 94, 0.7)
+      const radius = [87, 157, 264][layer] + t * [52, 79, 113][layer] + 10 * noise(g, 11) + 3 * noise(g, 31)
+      // Fractures cut across the slope rather than repeating the skyline.
+      const v = g + 0.105 * foot * noise(g, 17) + 0.025 * noise(g - 0.2 * t, 23)
+      const rib =
+        7.8 * (0.36 - Math.abs(noise(v, 52, 0.89))) + 3.7 * (0.37 - Math.abs(noise(v + 0.1 * t, 125, 0.92)))
+      const y = 5 + (summit - 5) * t + 4 * foot * t * ledges + rib * t * (1 + 1.6 * foot)
+      positions.push(Math.sin(a) * radius, y, -Math.cos(a) * radius)
+    }
+  }
+  for (let j = rows - 1; j >= 0; j--)
+    for (let i = 0; i < columns; i++) {
+      const p = j * columns + i,
+        q = j * columns + ((i + 1) % columns)
+      indices.push(p, q, p + columns, q, q + columns, p + columns)
+    }
+  const geometry = new T.BufferGeometry()
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+function distantPeaks(scene: T.Scene, sky: SkyController, light: T.Color, shade: T.Color, bank: CloudField) {
   const material = new T.ShaderMaterial({
     uniforms: {
+      ...bank,
       tex: { value: sky.tex },
       horizon: { value: sky.horizon },
       light: { value: light },
       shade: { value: shade },
       sun: { value: sky.keyDir },
-      time: sky.timeUniform,
+      night: sky.nightUniform,
     },
     transparent: true,
     depthWrite: false,
@@ -81,110 +161,13 @@ function distantPeaks(scene: T.Scene, sky: SkyController, light: T.Color, shade:
         n = normal;
         gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.);
       }`,
-    fragmentShader: `
-      uniform vec3 horizon, light, shade, sun;
-      uniform float time;
-      uniform sampler2D tex;
-      varying vec3 p, n;
-      ${cloudBillowGLSL}
-      float hashNoise(vec2 q) {
-        vec2 s=fract(q);
-        return texture2D(tex,(floor(q)+s*s*(3.-2.*s)+.5)/256.).r;
-      }
-      void main() {
-        float d=length(p.xz);
-        float nearLayer=1.-smoothstep(144.,171.,d);
-        float cloudY=14.+cloudBillow(p.xz,time);
-        float above=p.y-cloudY;
-        vec2 bankUv=p.xz*.017+vec2(time*.022,-time*.012);
-        float bank=hashNoise(bankUv)*.62+hashNoise(bankUv*2.25+vec2(4.1,2.3))*.38;
-        float veilBase=2.6+bank*7.4+nearLayer*3.;
-        float veilSpan=mix(14.,17.,nearLayer);
-        float emerge=smoothstep(veilBase,veilBase+veilSpan,above);
-        float alpha=emerge*emerge*(3.-2.*emerge);
-        if(alpha<.002) discard;
-
-        float depth=smoothstep(236.,321.,d);
-        vec2 uv=p.xz+vec2(.45,.56)*p.y;
-        float vein=hashNoise(uv*.24);
-        float rockGrain=hashNoise(uv*1.3+vein*4.);
-        float chip=hashNoise(uv*3.1);
-        float strata=sin(.55*p.x+.37*p.z+p.y*2.35+4.*vein+rockGrain);
-        float grit=vein*.52+rockGrain*.29+chip*.13+.06*strata-.47;
-        vec3 N=normalize(n+vec3(grit*.34,.06*strata,0.));
-        float sunlit=smoothstep(-.33,.88,dot(N,sun)+grit*.43);
-        float snowline=59.+depth*17.+27.*(.65-N.y)-grit*23.;
-        float snow=smoothstep(snowline-1.3,snowline+1.6,p.y);
-        snow*=smoothstep(.16,.54,N.y+grit*.31+.012*(p.y-snowline));
-        vec3 rock=shade*mix(vec3(.35,.42,.52),vec3(.84,.81,.79),sunlit);
-        vec3 ice=mix(shade*vec3(.76,.84,.94),light,.22+.75*sunlit);
-        vec3 cliff=mix(rock,ice,snow)*(.99+grit*.21);
-        cliff=mix(cliff,cliff*vec3(.66,.76,.76),nearLayer);
-        float mist = hashNoise(vec2(p.x*.031+p.z*.025,p.y*.133+vein*.29));
-        float clarity=smoothstep(veilBase+2.,veilBase+34.,above+3.2*vein+4.8*mist)*(.85+.15*mist);
-        clarity*=mix(.87,.53,depth)*smoothstep(.16,.90,emerge);
-        vec3 cloudMist=mix(mix(shade,light,.76),horizon,.34);
-        vec3 farHaze=mix(horizon,shade,.23);
-        vec3 haze=mix(cloudMist,farHaze,smoothstep(veilBase+4.,veilBase+26.,above));
-        gl_FragColor=sRGBTransferEOTF(vec4(mix(haze,cliff,clarity),alpha));
-        #include <colorspace_fragment>
-      }`,
+    fragmentShader: rockFrag,
   })
   const group = new T.Group()
   group.name = 'alpine-ridges'
-  // Render concentric ranges back-to-front so translucent cloud-submerged
-  // bases blend cleanly over the cloud sea and farther peaks without seams.
+  // Blend the submerged bases back-to-front over the cloud sea.
   for (let layer = 2; layer >= 0; layer--) {
-    const positions: number[] = [],
-      indices: number[] = []
-    const columns = [840, 1216, 1056][layer],
-      rows = [24, 26, 20][layer]
-    for (let j = 0; j <= rows; j++) {
-      const t = j / rows
-      for (let i = 0; i < columns; i++) {
-        const a = (i * Math.PI * 2) / columns
-        const u =
-          a +
-          layer * 2.173 +
-          0.093 * (1 - t) * Math.sin(8 * a + 2 * t) +
-          0.008 * Math.sin(45 * a + 11 * t) +
-          0.002 * Math.cos(139 * a - 25 * t)
-        const wave = (k: number, f: number) => Math.sin(k * u + f)
-        const peak = Math.exp(17 * (Math.cos(a + 0.07) - 1))
-        const tall = Math.exp(43 * (Math.cos(a - 0.042) - 1))
-        const outline =
-          12 * wave(5, 1.52) +
-          6.1 * wave(11, 2.8) +
-          4.7 * wave(22, 1.3) +
-          3.1 * wave(49, 4.2) +
-          1.54 * wave(101, 1) +
-          0.87 * wave(194, 2.37) +
-          0.51 * wave(319, 3.1)
-        const summit =
-          [35, 56, 78][layer] +
-          outline * (layer === 0 ? 0.51 : 1) +
-          (layer === 1 ? 14 * peak + 10 * tall : layer === 2 ? 16 * peak : 0)
-        const g = u + 0.075 * (1 - t) * wave(10, 1.4) + 0.011 * Math.sin(39 * u + 9 * t)
-        const crease = (k: number, offset: number) => Math.abs(Math.sin(g * k + offset)) - 0.61
-        const rib =
-          11 * crease(19, 1.56) + 5.1 * crease(47, 1.92) + 1.82 * crease(99, 0.49) + 0.82 * crease(177, 1)
-        const radius = [87, 152, 258][layer] + t * [55, 79, 114][layer] + 9 * wave(8, 1.2) + 2.5 * wave(21, t)
-        const cut = 4 * t * (1 - t) * rib + 2.16 * wave(68, t * 11) * wave(37, 13 * t) + 1.04 * wave(173, t * 21)
-        positions.push(Math.sin(a) * radius, 5 + (summit - 5) * t + cut, -Math.cos(a) * radius)
-      }
-    }
-    for (let j = rows - 1; j >= 0; j--) {
-      for (let i = 0; i < columns; i++) {
-        const p = j * columns + i,
-          q = j * columns + ((i + 1) % columns)
-        indices.push(p, q, p + columns, q, q + columns, p + columns)
-      }
-    }
-    const geo = new T.BufferGeometry()
-    geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
-    geo.setIndex(indices)
-    geo.computeVertexNormals()
-    const mesh = new T.Mesh(geo, material)
+    const mesh = new T.Mesh(ridgeGeometry(layer), material)
     mesh.renderOrder = -3 - layer
     group.add(mesh)
   }
@@ -192,97 +175,54 @@ function distantPeaks(scene: T.Scene, sky: SkyController, light: T.Color, shade:
 }
 
 export function createCloudSeaAndPeaks(scene: T.Scene, sky: SkyController) {
-  const rnd = random(977)
-  const topVals = [0xfffdf5, 0xffcea6, 0x627ba6].map((c) =>
+  const bank = { bankMap: { value: billows() }, bankClock: sky.timeUniform }
+  const topVals = [0xf6f5ec, 0xffd39f, 0x657fae].map((c) =>
     new T.Color(c).convertLinearToSRGB(),
   ) as Triple<T.Color>
-  const shadeVals = [0xb6d2e6, 0xa86f7c, 0x243354].map((c) =>
+  const shadeVals = [0x90b0d2, 0x815f7e, 0x1e2e50].map((c) =>
     new T.Color(c).convertLinearToSRGB(),
   ) as Triple<T.Color>
   const topColor = new T.Color()
   const shadeColor = new T.Color()
 
-  const cloudGeo = new T.PlaneGeometry(1020, 1020, 108, 108)
-  cloudGeo.rotateX(-Math.PI / 2)
+  // Concentrate vertices in the first 120 metres under the overlooks.
+  const cloudGeo = new T.PlaneGeometry(2, 2, 270, 270)
+  const pos = cloudGeo.attributes.position
+  const spread = (x: number) => 115 * x + 395 * x ** 7
+  for (let j = 0; j < pos.count; j++) pos.setXYZ(j, spread(pos.getX(j)), 16, -spread(pos.getY(j)))
   const cloudSea = new T.Mesh(
     cloudGeo,
     new T.ShaderMaterial({
       uniforms: {
-        tex: { value: sky.tex },
+        ...bank,
         sun: { value: sky.keyDir },
         horizon: { value: sky.horizon },
         topColor: { value: topColor },
         shadeColor: { value: shadeColor },
-        time: sky.timeUniform,
         night: sky.nightUniform,
       },
       vertexShader: cloudSeaVert,
       fragmentShader: cloudSeaFrag,
     }),
   )
-  cloudSea.position.y = 14.0
+  cloudSea.name = 'cloud-sea'
   scene.add(cloudSea)
 
-  distantPeaks(scene, sky, topColor, shadeColor)
-
-  const puffMat = new T.MeshLambertMaterial({
-    vertexColors: true,
-    transparent: true,
-    opacity: 0.42,
-    depthWrite: false,
-  })
-  puffMat.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      `
-      diffuseColor.a *= smoothstep(.03, .87, dot(normal, normalize(vViewPosition)));
-      #include <opaque_fragment>
-    `,
-    )
-  }
-  const puffs = Array.from({ length: 34 }, (_, i) => {
-    const b = new Batch(true)
-    const baseR = 5.5 + rnd() * 6.5
-    const lobes = 5 + (i % 3)
-    for (let k = 0; k < lobes; k++) {
-      const a = (k * Math.PI * 2) / lobes + rnd() * 0.5
-      const rad = baseR * (0.55 + rnd() * 0.4)
-      b.lump(
-        k % 2 ? 0xffffff : 0xeef5fc,
-        [Math.cos(a) * baseR * 0.62, (k % 3) * 0.85, Math.sin(a) * baseR * 0.52],
-        [rad, rad * 0.36, rad * 0.86],
-        [0, a, 0],
-        2,
-        0.1,
+  distantPeaks(scene, sky, topColor, shadeColor, bank)
+  return {
+    bank,
+    update() {
+      const [a0, a1, a2] = sky.amount
+      topColor.setRGB(
+        a0 * topVals[0].r + a1 * topVals[1].r + a2 * topVals[2].r,
+        a0 * topVals[0].g + a1 * topVals[1].g + a2 * topVals[2].g,
+        a0 * topVals[0].b + a1 * topVals[1].b + a2 * topVals[2].b,
       )
-    }
-    const mesh = b.build(scene, false, puffMat)
-    const ang = (i / 34) * Math.PI * 2 + rnd() * 0.25
-    const dist = i < 14 ? 68 + rnd() * 34 : 108 + rnd() * 75
-    const baseX = Math.cos(ang) * dist
-    const baseZ = Math.sin(ang) * dist
-    const baseY = 14.8 + rnd() * 6.5
-    mesh.position.set(baseX, baseY, baseZ)
-    return { mesh, baseX, baseY, baseZ, speed: 0.45 + rnd() * 0.55, phase: rnd() * 6.28 }
-  })
-
-  return (time: number) => {
-    const [a0, a1, a2] = sky.amount
-    topColor.setRGB(
-      a0 * topVals[0].r + a1 * topVals[1].r + a2 * topVals[2].r,
-      a0 * topVals[0].g + a1 * topVals[1].g + a2 * topVals[2].g,
-      a0 * topVals[0].b + a1 * topVals[1].b + a2 * topVals[2].b,
-    )
-    shadeColor.setRGB(
-      a0 * shadeVals[0].r + a1 * shadeVals[1].r + a2 * shadeVals[2].r,
-      a0 * shadeVals[0].g + a1 * shadeVals[1].g + a2 * shadeVals[2].g,
-      a0 * shadeVals[0].b + a1 * shadeVals[1].b + a2 * shadeVals[2].b,
-    )
-    for (const p of puffs) {
-      const a = time * 0.011 * p.speed
-      p.mesh.position.x = p.baseX * Math.cos(a) - p.baseZ * Math.sin(a)
-      p.mesh.position.z = p.baseZ * Math.cos(a) + p.baseX * Math.sin(a)
-      p.mesh.position.y = p.baseY + 0.76 * Math.sin(time * 0.136 + p.phase)
-    }
+      shadeColor.setRGB(
+        a0 * shadeVals[0].r + a1 * shadeVals[1].r + a2 * shadeVals[2].r,
+        a0 * shadeVals[0].g + a1 * shadeVals[1].g + a2 * shadeVals[2].g,
+        a0 * shadeVals[0].b + a1 * shadeVals[1].b + a2 * shadeVals[2].b,
+      )
+    },
   }
 }

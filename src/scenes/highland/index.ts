@@ -60,8 +60,8 @@ export function createHighlandScene(scene: T.Scene): SceneInstance & {
     noiseSeed: 127,
   })
 
-  const meadow = makeHighlandTerrain(scene, colliders)
-  const animateClouds = createCloudSeaAndPeaks(scene, sky)
+  const clouds = createCloudSeaAndPeaks(scene, sky)
+  const meadow = makeHighlandTerrain(scene, colliders, clouds.bank)
   const arch = buildHighlandStructures(scene, colliders)
 
   let beaconLit = true
@@ -215,7 +215,7 @@ export function createHighlandScene(scene: T.Scene): SceneInstance & {
       doorTarget.x = cabinDoorHinge[0] + 0.69 * Math.sin(arch.door.rotation.y)
       doorTarget.z = cabinDoorHinge[2] + 0.69 * Math.cos(arch.door.rotation.y)
       meadow.update(clock, eye)
-      animateClouds(clock)
+      clouds.update()
       animatePicnic(dt, clock)
       balloons.update(clock, night)
       eagles.update(clock)

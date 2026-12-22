@@ -5,7 +5,7 @@ import { type XYZ } from '../../core/shapes'
 import { Model, brass, iron } from '../../core/model'
 import { offshore } from './islets'
 
-export function seascape(scene: T.Scene, leaves: T.Material) {
+export function seascape(scene: T.Scene, leaves: T.Material, stone: T.MeshLambertMaterial) {
   const stacks = [
     [-103, -119, 21, 24],
     [-84, -133, 13, 11],
@@ -22,7 +22,7 @@ export function seascape(scene: T.Scene, leaves: T.Material) {
     [14, 152, 68, 29],
     [-68, 105, 15, 13],
   ]
-  offshore(scene, stacks, leaves)
+  offshore(scene, stacks, leaves, stone)
 
   const boats = [
     [-34, -74, 1.23],
@@ -97,6 +97,7 @@ export function seascape(scene: T.Scene, leaves: T.Material) {
     }
     b.face(0xd65c39, [0, 8.58, 0], [-1.31, 8.26, 0.11], [0, 8.1, 0])
     const m = b.build(scene, false, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }))
+    m.name = 'anchored-sailboat'
     m.scale.setScalar(s)
     m.position.set(x, 0, z)
     m.rotation.y = i === 0 ? 0.916 : 0.12 + i * 0.37
@@ -119,5 +120,11 @@ export function seascape(scene: T.Scene, leaves: T.Material) {
     gulls.update(time)
   }
   update(0)
-  return { update, boatTarget, gull: gulls.lead }
+  // The moorings and headings are fixed. Store the inverse horizontal
+  // transform once while the hull pitches and heaves with the swell.
+  const moorings = boats.map(
+    ({ position, rotation, scale }) =>
+      new T.Vector4(position.x, position.z, Math.cos(rotation.y) / scale.x, -Math.sin(rotation.y) / scale.x),
+  )
+  return { update, boatTarget, moorings, gull: gulls.lead }
 }

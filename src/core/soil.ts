@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { alpineSurface } from './mountains'
 import { mix, random, smooth } from './shapes'
 
 export type Biome = 'island' | 'courtyard' | 'highland' | 'station'
@@ -119,12 +120,13 @@ const snow = `
   tint*=1.+bands.y*(.65*flecks+.25*coarse);
   float crystals=smoothstep(.78,.96,closeup.b)*smoothstep(.44,.59,field.g);
   tint+=.29*crystals*taper*(1.-path);
-  // The same noise is sampled vertically in the high cuts, so the snow
-  // breaks into bright gullies and darker wind-polished seams.
-  vec2 cut=vec2(earth.x-.63*earth.z+.23*earth.y,earth.y);
-  float fleck=texture2D(map,cut*vec2(.056,.028)+.09*field.r).r;
-  float shelf=smoothstep(.44,.65,fleck+.42*coarse+.05*sin(2.56*earth.y+field.r*13.));
-  tint*=mix(vec3(1.),mix(vec3(.74,.77,.84),vec3(3.9,3.62,3.38),shelf),bands.y*smoothstep(6.,17.,earth.y));
+  // Snow settles unevenly between the ends of the sleepers. Let the
+  // windward edge taper back into the powder away from the tracks.
+  float rail=abs(earth.x-4.6);
+  float drift=rail+.54*(snowbank-.5)+.28*coarse+.14*flecks;
+  float grit=(1.-smoothstep(1.24,1.94,drift))*smoothstep(.29,.64,patina.r+.57*flecks);
+  tint*=mix(1.,.52+.27*closeup.r,grit);
+  tint+=vec3(.139,.15,.16)*smoothstep(1.17,1.67,drift)*(1.-smoothstep(1.72,2.86,rail));
 `
 
 export function groundMaterial(g: T.PlaneGeometry, biome: Biome, mask: Float32Array, grain?: T.Texture) {
@@ -172,6 +174,16 @@ export function groundMaterial(g: T.PlaneGeometry, biome: Biome, mask: Float32Ar
       float moss=smoothstep(.37,.64,patina.r+.36*(closeup.r-.5))*(1.-path);
       tint*=mix(vec3(1.055,.983,.93),vec3(.792,.97,.691),moss);
       tint*=1.+bands.z*(.44*flecks-.1);
+      // A single wet band crosses the pebbles, granite and soil at the
+      // pond's actual level. Lichen recedes at the waterline.
+      float shore=1.-smoothstep(.97,1.28,length((earth.xz+vec2(0.,2.5))/vec2(9.5,6.7)));
+      float above=earth.y-3.55+.058*coarse+.029*flecks;
+      float wet=shore*(1.-smoothstep(.015,.21,above));
+      tint*=mix(vec3(1.),vec3(.54,.69,.71),wet);
+      float speckle=smoothstep(.53,.69,patina.r+.25*flecks+.13*coarse);
+      float lichen=shore*bands.y*speckle*smoothstep(.035,.21,above);
+      tint*=mix(vec3(1.),vec3(.78,1.19,.56),lichen);
+      tint+=vec3(.11,.118,.06)*lichen*closeup.a;
     `
     if (biome === 'highland')
       local = `
@@ -180,6 +192,7 @@ export function groundMaterial(g: T.PlaneGeometry, biome: Biome, mask: Float32Ar
     shader.fragmentShader =
       header +
       (coast ? 'uniform sampler2D strata;\n' : '') +
+      (biome === 'station' ? alpineSurface : '') +
       shader.fragmentShader.replace(
         '#include <map_fragment>',
         wash +
@@ -187,6 +200,17 @@ export function groundMaterial(g: T.PlaneGeometry, biome: Biome, mask: Float32Ar
           local +
           `
       diffuseColor.rgb*=max(tint,vec3(.22));
+    `,
+      )
+    if (biome === 'station')
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `
+      #include <color_fragment>
+      if(earth.y>7.) {
+        float stoneFace=smoothstep(7.,19.,earth.y)*(1.-smoothstep(.81,.97,bands.z));
+        diffuseColor.rgb=mix(diffuseColor.rgb,alpineRock(map,earth,bands.z),stoneFace);
+      }
     `,
       )
   }

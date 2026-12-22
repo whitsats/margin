@@ -3,111 +3,11 @@ import { Model } from '../../core/model'
 import { worldRayVert, type SkyController } from '../../core/atmosphere'
 import { Batch, mix, random, smooth, type XYZ } from '../../core/shapes'
 import { createFeeding, feedingSpot } from './feeding'
-import { reeds } from './shore'
-import { bridgeHeight, ground, onBridge, onPavilion, pathX, upperTrailX, waterY } from './terrain'
-
-// Analytic reflections of the bridge, trees and sky avoid a second render of the forest.
-const pondFragment = `
-varying vec3 worldRay;
-uniform sampler2D tex;
-uniform vec3 sun, moon, horizon;
-uniform float time, night;
-uniform float feedAge;
-uniform vec2 feedCenter;
-float n(vec2 p){
-  vec2 f = fract(p);
-  return texture2D(tex, (floor(p) + f * f * (3. - 2. * f) + .5) / 256.).r;
-}
-float fbm(vec2 p){
-  float v = .55 * n(p);
-  mat2 m = mat2(1.65, -1.15, 1.15, 1.65);
-  v += .28 * n(m * p);
-  v += .17 * n(m * m * p);
-  return v;
-}
-float ring(vec2 p, float age) {
-  float r = length(p) - age * .67;
-  float width = .017 + .017 * max(0.,age);
-  float crest = 1. - smoothstep(0.,width,abs(r));
-  float trough = 1. - smoothstep(0.,width * 1.4,abs(r+.047));
-  return (crest - .54*trough)*smoothstep(0.,.11,age)*(1.-smoothstep(.15,2.45,age));
-}
-void main(){
-  vec2 p = worldRay.xz;
-  float ang = atan(p.y + 2.5, p.x);
-  float wobble = 1. + 0.06 * sin(ang * 3. + 0.5) + 0.04 * cos(ang * 5. - 0.8);
-  vec2 local = (p - vec2(0., -2.5)) / vec2(9.7 * wobble, 6.9 * wobble);
-  float edge = length(local);
-  if (edge > 1.04) discard;
-
-  vec3 view = worldRay - cameraPosition;
-  vec3 ray = normalize(view);
-
-  float drift = time * 0.16;
-  float w1 = fbm(p * 0.72 + vec2(drift, -drift * 0.6));
-  float w2 = fbm(p * 1.45 - vec2(drift * 0.8, drift * 0.5) + w1 * 0.5);
-  float ripple = w1 * 0.55 + w2 * 0.45;
-
-  // Deep jade-teal center warming gently toward mossy-amber shallows along the stone edge.
-  vec3 deepDay = vec3(0.09, 0.34, 0.35);
-  vec3 shallowDay = vec3(0.32, 0.46, 0.32);
-  vec3 deepNight = vec3(0.06, 0.11, 0.18);
-  vec3 shallowNight = vec3(0.11, 0.18, 0.24);
-  float shore = smoothstep(0.55, 0.98, edge);
-  vec3 water = mix(
-    mix(deepDay, shallowDay, shore),
-    mix(deepNight, shallowNight, shore),
-    night * 0.88
-  );
-
-  vec2 dir = ray.xz / max(length(ray.xz), .001);
-  // Keep the micro ripples world-anchored when the visitor moves.
-  vec2 uv = p * vec2(3.7, 15.) + vec2(drift, -time*.44) + 1.6*w1;
-  vec2 wave = vec2(n(uv), n(uv.yx + w2)) - .5;
-  float rings = 0.;
-  if (feedAge > .8 && feedAge < 10.) {
-    vec2 delta = p - feedCenter + .036 * wave;
-    rings = ring(delta, feedAge-.8) + .62 * ring(delta, feedAge-1.1);
-    rings += .69 * ring(delta - vec2(-.36,.15), feedAge-.95);
-    rings += .56 * ring(delta - vec2(.32,-.23), feedAge-1.21);
-    rings += .48 * ring(delta - vec2(.1,.17), feedAge-4.3);
-    rings += .45 * ring(delta - vec2(.26,-.19), feedAge-6.5);
-    wave += rings * delta * .22;
-  }
-  vec2 slope = ray.xz / max(abs(ray.y), .13) + wave*.17 + (ripple-.5)*.15;
-  vec2 crown = p + slope * 5.6 + vec2(0., 2.5);
-  float foliage = fbm(crown * .48);
-  float bank = smoothstep(.72,1.07,length(crown / vec2(14.,11.)) + (foliage-.5)*.68);
-  vec3 maple = mix(vec3(.43,.19,.08), vec3(.94,.61,.19),smoothstep(.24,.75,foliage));
-  vec3 sky = mix(vec3(.34,.64,.75), horizon, .36 + ripple*.43);
-  vec3 reflection = mix(sky, maple, bank);
-  vec2 deck = p + slope*.97;
-  float timber = 1.-smoothstep(1.55,1.84,abs(deck.x));
-  timber *= 1.-smoothstep(5.9,6.3,abs(deck.y+1.35));
-  float roof = 1.-smoothstep(4.1,5.7,abs(crown.x));
-  roof *= 1.-smoothstep(3.35,5.1,abs(crown.y+9.8) + .13*abs(crown.x));
-  float shade = max(timber,roof);
-  reflection = mix(reflection, vec3(.14,.11,.08), shade);
-  float fresnel = pow(1. - abs(ray.y), 2.5);
-  water = mix(water,reflection*(1.-night*.78),.14+.39*fresnel);
-  water += (.028*wave.x + .057*(ripple-.5))*(1.-night*.7);
-  water *= .79 + .21*smoothstep(1.5,2.65,abs(p.x));
-  float sunlight=smoothstep(-.04,.06,sun.y);
-  float moonlight=smoothstep(-.01,.2,moon.y)*smoothstep(.52,.94,night);
-  float beam = pow(max(0.,dot(dir,normalize(sun.xz))),10.)*sunlight
-    +pow(max(0.,dot(dir,normalize(moon.xz))),18.)*moonlight;
-  vec3 reflected=reflect(ray,vec3(0.,1.,0.));
-  vec3 glint=vec3(.98,.746,.39)*pow(max(0.,dot(reflected,sun)),56.)*sunlight;
-  glint+=vec3(.46,.63,.9)*pow(max(0.,dot(reflected,moon)),90.)*moonlight;
-  water+=glint*(.19+.25*ripple)*(1.-shade);
-  float spark = smoothstep(.33,.49,wave.y)*smoothstep(.5,.79,w1)*(.18+.64*beam);
-  water += mix(vec3(1.,.94,.77),vec3(.55,.72,.93),night)*(spark*(1.-shade) + .64*rings);
-
-  // Steeper viewing angles reveal the fish; grazing angles catch the sky.
-  float alpha = .54 + .42*fresnel + .06*shore;
-  gl_FragColor = sRGBTransferEOTF(vec4(water, alpha));
-  #include <colorspace_fragment>
-}`
+import { pondBed, poolLength, poolWidth, reeds, type BankStone, type Pad } from './shore'
+import { koiMaterial, makeKoi, shoalSize } from './koi'
+import { pondMirror } from './reflection'
+import { pondFragment } from './water'
+import { bridgeHeight, bridgePostZ, ground, onBridge, onPavilion, pathX, upperTrailX, waterY } from './terrain'
 
 // A folded, five-lobed leaf. The same silhouette is used on the water and in flight.
 function maple(b: Batch, tint: number, x: number, y: number, z: number, yaw: number) {
@@ -265,34 +165,11 @@ function lily(b: Model, x: number, z: number, r: number, spin: number, blossom: 
   }
 }
 
-export function createPondAndLeaves(scene: T.Scene, sky: SkyController) {
+export function createPondAndLeaves(scene: T.Scene, sky: SkyController, stones: BankStone[]) {
   const rnd = random(606)
   const food = createFeeding(scene)
 
-  const pond = new T.Mesh(
-    new T.PlaneGeometry(26, 20).rotateX(-Math.PI / 2),
-    new T.ShaderMaterial({
-      uniforms: {
-        tex: { value: sky.tex },
-        sun: { value: sky.sunDir },
-        moon: { value: sky.moonDir },
-        horizon: { value: sky.horizon },
-        time: sky.timeUniform,
-        night: sky.nightUniform,
-        feedAge: food.age,
-        feedCenter: { value: feedingSpot },
-      },
-      transparent: true,
-      vertexShader: worldRayVert,
-      fragmentShader: pondFragment,
-    }),
-  )
-  pond.position.set(0, waterY, -2.5)
-  scene.add(pond)
-
-  // Floating lily pads, lotus blossoms, and a few fallen maple leaves resting gently on the water.
-  const pads = new Model(true)
-  const padPositions: [number, number, number][] = [
+  const padPositions: Pad[] = [
     [-5.8, -0.3, 0.42],
     [-6.6, -1.0, 0.32],
     [-5.1, -1.4, 0.36],
@@ -303,6 +180,40 @@ export function createPondAndLeaves(scene: T.Scene, sky: SkyController) {
     [4.5, 0.7, 0.35],
     [5.3, 1.2, 0.28],
   ]
+  const koi = Array.from({ length: shoalSize }, () => new T.Vector4())
+  const piers = [-1.62, 1.62].flatMap((x) => [2, 4, 6].map((i) => [x, bridgePostZ(x, i)]))
+  const mirror = pondMirror(waterY)
+  const pond = new T.Mesh(
+    new T.PlaneGeometry(poolWidth, poolLength).rotateX(-Math.PI / 2),
+    new T.ShaderMaterial({
+      uniforms: {
+        ...mirror.uniforms,
+        depthField: { value: pondBed(ground, waterY, stones, padPositions, piers) },
+        koi: { value: koi },
+        tex: { value: sky.tex },
+        sun: { value: sky.sunDir },
+        moon: { value: sky.moonDir },
+        horizon: { value: sky.horizon },
+        time: sky.timeUniform,
+        night: sky.nightUniform,
+        feedAge: food.age,
+        feedCenter: { value: feedingSpot },
+      },
+      transparent: true,
+      defines: { SHOAL_SIZE: koi.length },
+      vertexShader:
+        'varying vec2 vUv;\n' + worldRayVert.replace('void main(){', 'void main(){ vUv=vec2(uv.x,1.-uv.y);'),
+      fragmentShader: pondFragment,
+    }),
+  )
+  pond.position.set(0, waterY, -2.5)
+  pond.name = 'garden-pond'
+  mirror.attach(pond, sky.timeUniform)
+  scene.add(pond)
+
+  // Floating lily pads, lotus blossoms, and a few fallen maple leaves resting gently on the water.
+  const pads = new Model(true)
+
   for (const [px, pz, r] of padPositions) {
     lily(pads, px, pz, r, rnd() * Math.PI * 2, rnd() < 0.47 || px === 4.5)
   }
@@ -355,38 +266,12 @@ export function createPondAndLeaves(scene: T.Scene, sky: SkyController) {
     const lz = -2.5 + Math.sin(a) * 5.8 * rad
     maple(pads, floatLeafCols[i % 3], lx, waterY + 0.009, lz, rnd() * 6)
   }
-  pads.build(scene, false, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }))
+  pads.build(scene, false, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })).name =
+    'water-plants'
 
-  // Graceful koi fish gliding beneath the mirror surface.
-  const koiColors = [0xee5b2f, 0xf6f1e4, 0xf29f33, 0xd63928, 0xf4c44e, 0xe85a32, 0xf7eee0, 0xdd492c]
-  const koiMaterial = new T.MeshLambertMaterial({ vertexColors: true })
-  koiMaterial.onBeforeCompile = (shader) => {
-    shader.uniforms.time = sky.timeUniform
-    shader.vertexShader =
-      'uniform float time;\n' +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `
-      #include <begin_vertex>
-      float tail = min(position.z, 0.);
-      transformed.x += .53 * tail * tail * sin(time * 5.6 + modelMatrix[3].x);
-    `,
-      )
-  }
-  const koiList = koiColors.map((col, idx) => {
-    const b = new Batch(true)
-    const spot = idx % 5 === 1 ? 0xe34118 : 0xfff4db
-    b.lump(col, [0, 0, 0.06], [0.112, 0.085, 0.282], undefined, 2, 0.13)
-    b.lump(spot, [0.014, 0.047, 0.024], [0.092, 0.046, 0.084], undefined, 2)
-    b.lump(spot, [-0.038, 0.034, 0.175], [0.069, 0.039, 0.067], undefined, 2)
-    b.lump(col, [0, 0, -0.14], [0.061, 0.057, 0.16], undefined, 2)
-    for (const side of [1, -1]) {
-      b.lump(0x372317, [side * 0.073, 0.032, 0.226], [0.013, 0.015, 0.016], undefined, 1)
-      b.lump(spot, [side * 0.129, -0.007, 0.035], [0.047, 0.009, 0.112], [0, -side * 0.8, 0], 2)
-      b.lump(spot, [side * 0.047, 0.006, -0.312], [0.044, 0.013, 0.133], [0, -side * 0.55, 0], 2)
-    }
-    const mesh = b.build(scene, false, koiMaterial)
-    mesh.name = 'koi'
+  const scales = koiMaterial(sky.timeUniform, waterY)
+  const koiList = koi.map((_, idx) => {
+    const mesh = makeKoi(scene, scales, idx)
     const side = idx % 2 === 0 ? -1 : 1
     const north = idx < 2 // The stone shelf below the tea pavilion narrows this end of the pond.
     return {
@@ -441,13 +326,14 @@ export function createPondAndLeaves(scene: T.Scene, sky: SkyController) {
 
   const dummy = new T.Object3D()
 
+  let swimming = false
   function update(dt: number, time: number, eye: T.Vector3) {
     const before = food.age.value
     food.update(dt)
     const age = food.age.value
     for (let i = 0; i < koiList.length; i++) {
       const k = koiList[i]
-      const a = time * k.speed + k.phase
+      const a = time * k.speed + k.phase + 0.083 * Math.sin(time * 0.82 + k.phase)
       let x = k.cx + Math.cos(a) * k.rx
       let z = k.cz + Math.sin(a) * k.rz
       let heading = Math.atan2(-Math.sin(a) * k.rx * k.speed, Math.cos(a) * k.rz * k.speed)
@@ -459,29 +345,50 @@ export function createPondAndLeaves(scene: T.Scene, sky: SkyController) {
         if ((gathering && age >= 0.8 + 0.14 * k.slot) || k.seek > 0) {
           k.seek = T.MathUtils.clamp(k.seek + (gathering ? dt / 3.4 : -dt / 4.5), 0, 1)
           const t = smooth(0, 1, k.seek)
-          const spin = time * 0.65 + k.slot * Math.PI * 0.5
-          const radius = 0.52 + 0.1 * Math.sin(time * 1.4 + k.phase)
-          x = mix(x, feedingSpot.x + 0.14 + radius * Math.cos(spin), t)
+          // Each fish makes a separate short pass at the food, then
+          // turns out. Use the running clock so a second handful is continuous.
+          const beat = time * (1.23 + 0.09 * k.slot) + k.phase
+          const spin =
+            k.slot * 1.565 - 1.93 + 0.23 * Math.sin(beat * 0.69) + 0.12 * Math.cos(time * 0.62 + k.phase)
+          const radius = 0.49 + 0.138 * Math.cos(beat) + 0.045 * Math.cos(beat * 1.41)
+          x = mix(x, feedingSpot.x + 0.082 + radius * Math.cos(spin), t)
           z = mix(z, feedingSpot.y + radius * Math.sin(spin), t)
-          lift = t * (0.044 + 0.022 * Math.sin(spin * 3))
+          lift = t * (0.036 - 0.019 * Math.cos(beat))
           const dx = x - k.mesh.position.x
           const dz = z - k.mesh.position.z
-          if (t > 0) {
-            const turn = Math.hypot(dx, dz) > 1e-6 ? Math.atan2(dx, dz) - k.mesh.rotation.y : 0
-            heading = k.mesh.rotation.y + Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 7))
-          }
+          const course = Math.hypot(dx, dz) > 0.00001 ? Math.atan2(dx, dz) : k.mesh.rotation.y
+          const aim = Math.atan2(feedingSpot.x - x, feedingSpot.y - z)
+          const yaw =
+            course + Math.atan2(Math.sin(aim - course), Math.cos(aim - course)) * smooth(0.68, 0.99, t) * 0.86
+          const turn = yaw - k.mesh.rotation.y
+          const steer = k.mesh.rotation.y + Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 4.6))
+          heading += Math.atan2(Math.sin(steer - heading), Math.cos(steer - heading)) * smooth(0, 0.09, t)
         }
       }
       // Ease under passing fish as their paths cross.
-      let y = waterY - 0.145 + lift
+      let y = waterY - 0.213 + lift + 0.007 * Math.sin(k.phase + time * 1.41)
       for (let j = 0; j < i; j++) {
         const p = koiList[j].mesh.position
         const distance = Math.hypot(x - p.x, z - p.z)
-        if (distance < 0.78) y = mix(y, Math.min(y, p.y - 0.19), smooth(0.78, 0.39, distance))
+        if (distance < 0.84) y = mix(y, Math.min(y, p.y - 0.255), smooth(0.84, 0.32, distance))
       }
       k.mesh.position.set(x, y, z)
-      k.mesh.rotation.y = heading + (k.seek === 0 ? 0.08 * Math.sin(time * 4.5 + k.phase) : 0)
+      k.mesh.rotation.order = 'YXZ'
+      k.mesh.rotation.z = 0.072 * Math.sin(1.56 * time + k.phase)
+      k.mesh.rotation.x = -lift * 2.76 + 0.025 * Math.sin(time * 1.2 + k.phase)
+      const target = heading + 0.064 * (1 - smooth(0, 0.15, k.seek)) * Math.sin(time * 4.5 + k.phase)
+      const delta = target - k.mesh.rotation.y
+      const turn = Math.atan2(Math.sin(delta), Math.cos(delta))
+      const limit = 2.46 * dt
+      // Preserve the heading on a paused frame. A time jump still needs
+      // to place a newly loaded fish along the tangent of its new path.
+      k.mesh.rotation.y =
+        !swimming || (k.seek === 0 && dt === 0) || dt > 1
+          ? target
+          : k.mesh.rotation.y + T.MathUtils.clamp(turn, -limit, limit)
+      koi[i].set(x, z, Math.sin(k.mesh.rotation.y), Math.cos(k.mesh.rotation.y))
     }
+    swimming = true
 
     for (let i = 0; i < leafCount; i++) {
       const d = leafData[i]

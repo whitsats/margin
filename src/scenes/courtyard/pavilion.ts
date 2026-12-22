@@ -10,7 +10,7 @@ import type { ColliderSet } from '../../core/craft'
 import { haloDots } from '../../core/halo'
 import { Model, brass, iron, oak, pine, type Point } from '../../core/model'
 import { addFeedTray, feedTrayPos } from './feeding'
-import { bridgeHeight, ground, upperTrailX } from './terrain'
+import { bridgeHeight, bridgePostZ, ground, upperTrailX } from './terrain'
 import { GardenModel, cedar, darkWood, stone, stoneLight, straw, vermilion } from './timber'
 import { buildWindNotes } from './windNotes'
 
@@ -157,7 +157,7 @@ export function buildCourtyardArchitecture(scene: T.Scene, colliders: ColliderSe
     let prevTop: Point | undefined
     let prevMid: Point | undefined
     for (let i = 0; i <= 8; i++) {
-      const z = -7.4 + (i * (4.7 - -7.4)) / 8 - (sx > 0 && i === 4 ? 0.22 : 0)
+      const z = bridgePostZ(sx, i)
       const y = bridgeHeight(z)
       m.box(darkWood, [sx, y + 0.44, z], [0.13, 0.96, 0.13])
       postFoot(m, [sx, y, z], 0.13)

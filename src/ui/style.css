@@ -284,8 +284,25 @@ h1 i {
   bottom: max(16px, env(safe-area-inset-bottom));
   display: flex;
   gap: 20px;
-  opacity: 0.72;
+  opacity: 0.82;
   align-items: center;
+}
+@media (pointer: fine) {
+  #keys button {
+    text-shadow: 0 1px 3px #0a2737db, 0 0 9px #0c2838b0;
+    transition: color 160ms ease, text-shadow 160ms ease;
+  }
+  #keys button.dark-ink {
+    color: #102f39;
+    text-shadow: 0 1px 3px #fffffff2, 0 0 9px #fffdf4d9;
+  }
+  #keys kbd {
+    border-color: currentColor;
+    box-shadow: 0 1px 4px #11303d4d, inset 0 1px 4px #11303d4d;
+  }
+  #keys .dark-ink kbd {
+    box-shadow: 0 1px 4px #fff9, inset 0 1px 4px #fff9;
+  }
 }
 #keys button,
 #action {
@@ -321,7 +338,7 @@ kbd {
   bottom: max(16px, env(safe-area-inset-bottom));
   transform: translateX(-50%);
   white-space: nowrap;
-  background: #102b304d;
+  background: #102b3094;
   font-size: 13px;
 }
 @media (pointer: fine) {
@@ -552,7 +569,7 @@ dd {
     width: 52px;
     height: 44px;
     border-radius: 22px;
-    background: #142f3277;
+    background: #142f32a6;
   }
   #hud kbd,
   #scope span {

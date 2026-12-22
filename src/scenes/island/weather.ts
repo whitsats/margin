@@ -35,7 +35,7 @@ export function islandAtmosphere(scene: T.Scene) {
   const offshore = new T.Color()
   const wake = new T.Vector4(0, 0, 0, 0)
 
-  function addSea(stone: T.Material) {
+  function addSea(stone: T.Material, moorings: T.Vector4[]) {
     const sea = new T.Mesh(
       waveGrid(),
       new T.ShaderMaterial({
@@ -43,6 +43,7 @@ export function islandAtmosphere(scene: T.Scene) {
           tex: { value: sky.tex },
           waves: { value: shoreline(scene, stone) },
           wake: { value: wake },
+          moorings: { value: moorings },
           sun: { value: sky.sunDir },
           moon: { value: sky.moonDir },
           horizon: { value: sky.horizon },
@@ -53,6 +54,7 @@ export function islandAtmosphere(scene: T.Scene) {
         },
         vertexShader: swellVertex,
         transparent: true,
+        defines: { MOORING_COUNT: moorings.length },
         fragmentShader: waterFragment,
       }),
     )

@@ -191,5 +191,6 @@ export function softLight(renderer: T.WebGLRenderer) {
     renderer.render(lighting, screenCamera)
     renderer.setRenderTarget(null)
     renderer.render(composite, screenCamera)
+    return target
   }
 }

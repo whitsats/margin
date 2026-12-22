@@ -608,6 +608,33 @@ test('秋林庭院：鱼食落水后四尾锦鲤聚拢，能再次投喂和轮�
     .filter(({ position }) => Math.hypot(position.x - 3.6, position.z + 1.45) < 0.85)
   assert.equal(gathered.length, 4)
   assert.equal(interactAt(court, eye.x, eye.z, [3.6, 3.55, -1.45]).sound.kind, 'rustle')
+  const fish = scene.getObjectsByProperty('name', 'koi')
+  const pond = scene.getObjectByName('garden-pond')
+  const { koi, depthField } = pond.material.uniforms
+  assert.equal(koi.value.length, fish.length)
+  assert.ok(fish.length >= 8)
+  const bed = depthField.value.image
+  assert.ok(bed.data[4 * Math.floor((bed.height * bed.width + bed.width) / 2)] > 110)
+  assert.equal(bed.data[0], 0)
+  const bank = scene.getObjectByName('pond-bank').geometry.attributes
+  assert.equal(bank.soil.count, bank.position.count)
+  for (const f of fish) {
+    const { position, carp } = f.geometry.attributes
+    assert.equal(position.count, carp.count)
+    assert.ok(position.array.every(Number.isFinite))
+  }
+  // Follow them through the second approach and the return to free swimming.
+  for (let j = 1; j <= 135; j++) {
+    const last = fish.map((f) => f.rotation.y)
+    court.update(0.1, 5 + j / 10, eye)
+    fish.forEach((f, i) => {
+      const { x, y, z } = f.position
+      assert.ok(Math.abs(f.rotation.y - last[i]) <= 0.247)
+      assert.equal(koi.value[i].x, x)
+      assert.equal(koi.value[i].y, z)
+      assert.ok(y + 0.14 < pond.position.y && y - 0.14 > court.terrain.ground(x, z))
+    })
+  }
   const read = () => interactAt(court, -10.6, -32.4, windNotesPos).text
   const notes = Array.from({ length: 4 }, read)
   assert.equal(new Set(notes).size, 4)
@@ -879,11 +906,42 @@ test('四境共用同一昼夜，定格时保留星空与挂钟的时刻，风�
   }
 })
 
+test('按键提示在相近的水色上保持一致，亮云和暗栏杆可以分别换色', async () => {
+  const { hintLevels } = await server.ssrLoadModule('/src/ui/keyContrast.ts')
+  const water = hintLevels([166, 151, 171, 161])
+  assert.ok(water.every((level) => level === water[0] && level > 155))
+  const mixed = hintLevels([232, 213, 224, 63])
+  assert.ok(mixed.slice(0, 3).every((level) => level > 155))
+  assert.ok(mixed[3] < 127)
+  assert.ok(hintLevels([82, 78, 85, 79]).every((level) => level < 127))
+})
+
 test('新材质的顶点坐标、法线和纹理数据完整，场景切换释放灯罩和图形', () => {
   for (const desc of scenes) {
     const scene = new Scene()
     const inst = desc.create(scene)
     inst.update(0.016, 12.4, new Vector3(0, 4, 0))
+    if (desc.id === 'station' || desc.id === 'courtyard') {
+      const ridge = scene.getObjectByName('distant-ridges').geometry
+      assert.ok(ridge.attributes.position.array.every(Number.isFinite))
+      assert.ok(ridge.attributes.normal.array.every(Number.isFinite))
+      // Stitch the last column of the first ring to the first column.
+      const columns = ridge.index.getX(2)
+      assert.equal(ridge.index.getX(6 * (columns - 1) + 1), 0)
+    }
+    if (desc.id === 'station') {
+      const gallery = scene.getObjectByName('snow-galleries')
+      gallery.updateMatrixWorld()
+      for (const side of [-1, 1]) {
+        for (let z = 78; z <= 94; z++) {
+          for (const x of [3.1, 4.6, 6.1]) assert.equal(inst.terrain.ground(x, z * side), 2)
+        }
+        for (const x of [3.1, 4.6, 6.1]) {
+          const ray = new Raycaster(new Vector3(x, 6.34, 78 * side), new Vector3(0, 0, side), 0, 12)
+          assert.equal(ray.intersectObject(gallery).length, 0, 'gallery clearance')
+        }
+      }
+    }
     if (desc.id === 'island') {
       const sea = scene.getObjectByName('coastal-waves')
       assert.ok(sea.geometry.attributes.position.count > 10000)
@@ -894,6 +952,38 @@ test('新材质的顶点坐标、法线和纹理数据完整，场景切换释�
       assert.ok(data[index(-60)] > 0)
       assert.ok(data.subarray(index(-68), index(-60)).includes(0))
       assert.ok(data.subarray(index(-60), index(-52)).includes(0))
+      const boats = scene.getObjectsByProperty('name', 'anchored-sailboat')
+      const anchors = sea.material.uniforms.moorings.value
+      assert.ok(boats.length > 0)
+      assert.equal(sea.material.defines.MOORING_COUNT, boats.length)
+      assert.equal(anchors.length, boats.length)
+      for (const [i, boat] of boats.entries()) {
+        const { x, y, z, w } = anchors[i]
+        assert.equal(x, boat.position.x)
+        assert.equal(y, boat.position.z)
+        assert.ok(Math.abs(Math.hypot(z, w) * boat.scale.x - 1) < 1e-6)
+        assert.ok(Math.abs(Math.atan2(-w, z) - boat.rotation.y) < 1e-6)
+      }
+    }
+    if (desc.id === 'highland') {
+      const sea = scene.getObjectByName('cloud-sea').material.uniforms
+      const land = scene.getObjectByName('highland-terrain')
+      const ranges = scene.getObjectByName('alpine-ridges').children
+      assert.equal(sea.bankClock, scene.getObjectByName('sky-dome').material.uniforms.time)
+      assert.equal(sea.bankClock.value, 12.4)
+      assert.ok(sea.bankMap.value.generateMipmaps)
+      assert.ok(ranges.length >= 2)
+      for (const [i, ridge] of ranges.entries()) {
+        assert.equal(ridge.material.uniforms.bankMap, sea.bankMap)
+        assert.equal(ridge.material.uniforms.bankClock, sea.bankClock)
+        assert.ok(ridge.geometry.attributes.normal.array.every(Number.isFinite))
+        assert.ok(ridge.renderOrder < (ranges[i + 1] ?? land).renderOrder)
+      }
+      const [meadow, rim] = land.geometry.groups
+      assert.equal(meadow.start + meadow.count, rim.start)
+      assert.equal(rim.start + rim.count, land.geometry.index.count)
+      assert.equal(land.material[meadow.materialIndex].transparent, false)
+      assert.equal(land.material[rim.materialIndex].transparent, true)
     }
     const terrain = scene.getObjectByName(desc.id + '-terrain').geometry.attributes
     assert.equal(terrain.soil.count, terrain.position.count)

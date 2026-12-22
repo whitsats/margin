@@ -28,8 +28,8 @@ export function createIslandScene(scene: T.Scene): SceneInstance & {
   const cascade = seaSpring(scene, stone)
   makeSeaArch(scene, stone)
   const plants = plant(scene, obstacles, land, stone)
-  const coast = seascape(scene, plants.canopyMat)
-  sky.addSea(stone)
+  const coast = seascape(scene, plants.canopyMat, stone)
+  sky.addSea(stone, coast.moorings)
   const items = new Facilities(scene)
   const trip = addSeaTrip(scene, items.interactions, sky.wake)
 

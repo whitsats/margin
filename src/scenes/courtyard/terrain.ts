@@ -4,7 +4,8 @@ import { GroveShadows } from '../../core/shade'
 import { LeafLayers } from '../../core/leafLayers'
 import { terrainEdge, valleyRim } from '../../core/extent'
 import * as T from 'three'
-import { buildMountainRange, buildOrganicStonePath, type ColliderSet } from '../../core/craft'
+import { buildMountainRange } from '../../core/mountains'
+import { buildOrganicStonePath, type ColliderSet } from '../../core/craft'
 import type { Surface } from '../../core/scene'
 import { Batch, clamp, mix, random, smooth, type XYZ } from '../../core/shapes'
 import { groundMaterial } from '../../core/soil'
@@ -50,6 +51,8 @@ export function onPavilion(x: number, z: number): boolean {
 export function onPavilionSteps(x: number, z: number): boolean {
   return Math.abs(x) <= 1.85 && z > -8.6 && z < -7.4
 }
+
+export const bridgePostZ = (x: number, i: number) => -7.4 + (i * (4.7 + 7.4)) / 8 - (x > 0 && i === 4 ? 0.22 : 0)
 
 export function bridgeHeight(z: number): number {
   const t = clamp((z - -7.4) / (4.7 - -7.4))
@@ -318,6 +321,7 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
       mid: 0x86574c,
       cap: 0xa66b46,
       baseY: 4,
+      grain:terrain.material.map!,
       seed: 540,
     },
   )
@@ -431,6 +435,23 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
     shadeFoot(g, x, z, 0.72 + s)
     bank.place(x, z, s, rand() * 6, rand())
     if (s > 0.72) colliders.circle(x, z, s * 0.6)
+  }
+  // Loose gravel continues below the wet line. Keep its seed independent
+  // so the boulders, lanterns and collision volumes stay in place.
+  const shoreRand = random(882)
+  for (let i = 0; i < 88; i++) {
+    const a = shoreRand() * Math.PI * 2
+    const u = 9.5 * Math.cos(a),
+      v = 6.7 * Math.sin(a)
+    const r = 0.82 + shoreRand() * 0.29
+    for (let j = 0; j < 5; j++) {
+      const x = u * r + 0.72 * (shoreRand() - 0.5),
+        z = v * r - 2.5 + 0.72 * (shoreRand() - 0.5)
+      const h = ground(x, z)
+      if (h > waterY + 0.27 || h < waterY - 0.69 || onBridge(x, z) || onPavilion(x, z)) continue
+      const radius = 0.036 + 0.113 * shoreRand() ** 2
+      bank.gravel(x, z, radius, shoreRand() * 6.28)
+    }
   }
   bank.build(scene, terrain.material)
   for (let i = 0; i < 380; i++) {
@@ -561,6 +582,7 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
   scene.add(flowerMesh)
 
   return {
+    stones: bank.stones,
     extras: [blade, tuft, blossom],
     update(time: number, eye: T.Vector3) {
       clock.value = time
