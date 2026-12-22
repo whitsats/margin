@@ -524,6 +524,10 @@ export function buildCourtyardArchitecture(scene: T.Scene, colliders: ColliderSe
     [-9.8, -5.8, true],
     [9.8, -6.2, true],
     [overlookX - 2.6, -49.5, true],
+    [7.9, 11.34, false],
+    [19.5, 10.08, false],
+    [26.14, 5.56, false],
+    [21.08, -1.91, true],
   ]
   for (const [lx, lz, addLight] of lanternPositions) {
     const ly = ground(lx, lz)

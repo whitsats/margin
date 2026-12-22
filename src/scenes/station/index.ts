@@ -22,6 +22,8 @@ import {
 import { createNightTrain, createSnowfall } from './train'
 import { buildSnowman, snowmanPos } from './snowman'
 import { buildStarlight, starPos } from './starlight'
+import { buildPost, letterbox } from './post'
+import { mailWalk } from '../walks'
 
 export { pathX, floor, stovePos, radioPos, notebookPos, doorHinge }
 export { snowmanPos } from './snowman'
@@ -87,6 +89,7 @@ export function createStationScene(scene: T.Scene): SceneInstance & {
   for (const z of arch.canopyPosts) interactions.pillar(1.55, z, 2.85, 5.75, 0.085)
   const updateSnowman = buildSnowman(scene, colliders, interactions)
   const updateStarlight = buildStarlight(scene, sky, colliders, interactions)
+  const updatePost = buildPost(scene, colliders, interactions)
 
   interactions.add(
     {
@@ -188,6 +191,7 @@ export function createStationScene(scene: T.Scene): SceneInstance & {
     update(dt, clock, eye) {
       const night = sky.update(dt, clock, eye)
       updateSnowman(dt, night)
+      updatePost(night)
       updateStarlight(dt, clock, eye, night)
       arch.door.rotation.y += (doorAngle - arch.door.rotation.y) * (1 - Math.exp(-8 * dt))
       doorTarget.x = doorHinge[0] + 0.7 * Math.sin(arch.door.rotation.y)
@@ -228,6 +232,7 @@ export const stationScene: SceneDescriptor = {
     { name: '小雪堆', x: pathX(18), z: 19, lookAt: [snowmanPos[0], snowmanPos[1] + 0.84, snowmanPos[2]] },
     { name: '长椅旁', x: 0.4, z: 2.6, lookAt: [-1.35, 3.57, 2.6] },
     { name: '北站台', x: 0, z: -18.8, lookAt: starPos },
+    { name: '林间邮筒', ...mailWalk.end, lookAt: letterbox },
   ],
   returnLabel: '回到雪道',
   themeColor: '#253956',

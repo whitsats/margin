@@ -2,6 +2,7 @@ import * as T from 'three'
 import { FoliageCell } from '../../core/foliage'
 import { random, smooth, type XYZ } from '../../core/shapes'
 import { groundMaterial } from '../../core/soil'
+import { mailWalk } from '../walks'
 
 // One metre of the collision grid spans 64 texels here. Keep the relief in the
 // material so tiny impressions can cross triangles without changing foot height.
@@ -13,13 +14,13 @@ export function powderMaterial(
   yaw: number,
 ) {
   const pixels = 64,
-    span = 16,
+    span = 30,
     n = pixels * span
   const data = new Uint8Array(n * n).fill(227)
   const rand = random(500)
   function stamp(x: number, z: number, w: number, h: number, a: number, depth: number, rim = 0) {
-    const cx = (x + 11) * pixels - 0.5,
-      cz = (z - 10) * pixels - 0.5
+    const cx = (x + 24) * pixels - 0.5,
+      cz = z * pixels - 0.5
     const radius = Math.ceil(Math.max(w, h) * pixels * 1.6)
     const cos = Math.cos(a),
       sin = Math.sin(a)
@@ -69,6 +70,13 @@ export function powderMaterial(
     z += (0.53 + rand() * 0.09) * Math.cos(a)
   }
 
+  // The second set of tracks winds around the fence into the woods.
+  for (let d = 0.2; d < mailWalk.length; d += 0.54) {
+    const { x, z, yaw } = mailWalk.at(d, side * 0.115 + 0.06 * Math.sin(d * 1.7))
+    boot(x, z, yaw + side * 0.12, 112 + 22 * Math.cos(d * 5))
+    side = -side
+  }
+
   // Contact darkening around the snowballs, shovel and lantern stump.
   const near = (x: number, z: number): [number, number] => [
     origin[0] + x * Math.cos(yaw) + z * Math.sin(yaw),
@@ -101,8 +109,8 @@ export function powderMaterial(
   const pos = g.attributes.position
   const uv = new Float32Array(pos.count * 2)
   for (let i = 0; i < pos.count; i++) {
-    uv[2 * i] = (pos.getX(i) + 11) / span
-    uv[2 * i + 1] = (pos.getZ(i) - 10) / span
+    uv[2 * i] = (pos.getX(i) + 24) / span
+    uv[2 * i + 1] = pos.getZ(i) / span
   }
   g.setAttribute('uv1', new T.BufferAttribute(uv, 2))
   const material = groundMaterial(g, 'station', mask)

@@ -1,16 +1,10 @@
 import * as T from 'three'
+import { printedSheet } from '../../core/printedSheet'
 import { random } from '../../core/shapes'
 
 // Paint once in the flat sheet's coordinates. Mipmaps let distant views keep
 // the big colour shapes without sparkling from individual fibres and gilt lines.
-function paintedPaper() {
-  if (typeof document === 'undefined') return null
-  const page = document.createElement('canvas')
-  page.width = 1200
-  page.height = 1080
-  const ctx = page.getContext('2d')
-  if (!ctx) return null
-  const c = ctx
+function paintKite(c: CanvasRenderingContext2D) {
   const rng = random(4529)
   const indigo = '#183d50',
     gold = '#f6c86b',
@@ -180,21 +174,11 @@ function paintedPaper() {
     c.quadraticCurveTo(x + rng() * 6, y + 2, x + rng() * 13 - 5, y + rng() * 7 - 3)
     c.stroke()
   }
-  const sheet = c.getImageData(0, 0, page.width, page.height)
-  const data = sheet.data
-  for (let i = 0; i < data.length; i += 4) {
-    const grain = (rng() + rng() - 1) * 20
-    for (let k = i; k < i + 3; k++) data[k] += grain
-  }
-  c.putImageData(sheet, 0, 0)
-  const map = new T.CanvasTexture(page)
-  map.colorSpace = T.SRGBColorSpace
-  map.anisotropy = 4
-  return map
 }
 
 export function kitePaper() {
-  const material = new T.MeshLambertMaterial({ map: paintedPaper(), side: T.DoubleSide, color: 0xfff8ee })
+  const map = printedSheet(1200, 1080, paintKite)
+  const material = new T.MeshLambertMaterial({ map, side: T.DoubleSide, color: 0xfff8ee })
   // Transmitted sunlight follows the normal of the opposite side.
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(

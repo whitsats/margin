@@ -723,8 +723,10 @@ test('云海风车：放飞和收回纸鸢，躺下看云时可让天色流转�
   high.dispose()
 })
 
-test('四处场景的停靠点均能落脚并对准互动设施，循环卸载不残留对象', () => {
+test('四景的岔路可双向通行，停靠点对准可用设施，卸载不残留对象', async () => {
   assert.equal(scenes.length, 4)
+  const { easelWalk, mailWalk, bambooWalk, pinwheelWalk } = await server.ssrLoadModule('/src/scenes/walks.ts')
+  const walks = { island: easelWalk, station: mailWalk, courtyard: bambooWalk, highland: pinwheelWalk }
   const scene = new Scene()
   for (const desc of scenes) {
     const inst = desc.create(scene)
@@ -744,6 +746,65 @@ test('四处场景的停靠点均能落脚并对准互动设施，循环卸载�
     for (const stop of desc.stops) {
       assert.ok(walker.visit(stop), stop.name)
       assert.ok(inst.target(camera.position, camera.getWorldDirection(new Vector3())), stop.name)
+    }
+    const path = walks[desc.id]
+    for (const offset of [-0.38, 0, 0.38]) {
+      let previous
+      for (let d = 0; d < path.length + 0.2; d += 0.2) {
+        const { x, z } = path.at(d, offset)
+        const y = inst.terrain.floor(x, z)
+        assert.ok(inst.terrain.canWalk(x, z), `${desc.id} blocked at ${x}, ${z}`)
+        if (previous !== undefined) assert.ok(Math.abs(y - previous) < 0.31, 'step too high in one direction')
+        previous = y
+      }
+    }
+    const stop = desc.stops.find(({ x, z }) => x === path.end.x && z === path.end.z)
+    assert.ok(stop && walker.visit(stop))
+    const focus = () => inst.target(camera.position, camera.getWorldDirection(new Vector3()))
+    const use = () => focus().use()
+    if (desc.id === 'station' || desc.id === 'island') {
+      if (desc.id === 'island') {
+        const cloth = scene.getObjectByName('coastal-pennants').geometry
+        const position = cloth.getAttribute('position')
+        const uv = cloth.getAttribute('uv')
+        const before = position.clone()
+        inst.update(0.5, 1, camera.position)
+        let tied = 0, moving = 0
+        for (let i = 0; i < position.count; i++) {
+          const delta = new Vector3().fromBufferAttribute(position, i)
+            .distanceTo(new Vector3().fromBufferAttribute(before, i))
+          if (uv.getX(i) === 0) {
+            assert.equal(delta, 0)
+            tied++
+          }
+          if (delta > 0.01) moving++
+        }
+        assert.ok(tied >= 8 && moving > position.count / 4)
+      }
+      const count = desc.id === 'station' ? 4 : 3
+      const pages = Array.from({length: count}, use)
+      assert.ok(pages.every(p => p.kind === (desc.id === 'station' ? 'note' : 'toast')))
+      assert.equal(new Set(pages.map(p => p.text)).size, count)
+      assert.deepEqual(use(), pages[0])
+    } else if (desc.id === 'courtyard') {
+      const rotor = scene.getObjectByName('bamboo-waterwheel')
+      const before = rotor.rotation.z
+      assert.equal(use().sound.kind, 'water')
+      assert.ok(inst.update(1, 1.5, camera.position).audio.waterDistance < 6)
+      assert.ok(rotor.rotation.z > before)
+      assert.equal(use().sound.kind, 'rustle')
+      assert.ok(inst.update(4, 5.5, camera.position).audio.waterDistance > 10)
+    } else {
+      const field = scene.getObjectByName('paper-pinwheels')
+      const paper = field.geometry
+      paper.computeBoundingBox()
+      assert.ok(paper.boundingBox.max.z - paper.boundingBox.min.z > 0.2)
+      assert.equal(new Set(paper.getAttribute('paperRow').array).size, 4)
+      const before = field.instanceMatrix.array.slice()
+      assert.equal(use().sound.kind, 'rustle')
+      inst.update(0.5, 1, camera.position)
+      assert.ok(field.count > 10 && field.instanceMatrix.array.every(Number.isFinite))
+      assert.notDeepEqual(field.instanceMatrix.array, before)
     }
     walker.reset()
     assert.equal(camera.position.z, inst.terrain.spawn.z)

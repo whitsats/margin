@@ -267,7 +267,7 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
 
   // Hand-placed hero 3D-bough snow spruces framing the entry lane, station & east overlook knoll.
   const heroTrees: [number, number, number][] = [
-    [-13.5, 25, 8.4],
+    [-13.2, 23.9, 8.4],
     [-14.8, 19, 9.8],
     [-2.0, 23.5, 7.2],
     [-12.9, 16.8, 7.3],
@@ -297,12 +297,14 @@ export function makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
   // Expansive snow spruce forest across the ~170m mountain valley.
   for (let i = 0; i < 340; i++) {
     const x = (rand() - 0.5) * 185
-    const z = (rand() - 0.5) * 185
+    let z = (rand() - 0.5) * 185
     if (Math.abs(x - 4.6) < 6.4) continue
     if (x > -10.5 && x < 5.5 && z > -24 && z < 13.5) continue
     if (Math.hypot(x - 24, z + 10) < 7.5) continue
     if (x > 6.5 && x < 24 && z > 2 && z < 15) continue
     if (z > 9 && z < 36 && Math.abs(x - pathX(z)) < 5.9) continue
+    // Leave the post shelter clear of low boughs without reseeding the forest.
+    if (Math.hypot(x + 17.6, z - 2.25) < 3.6) z -= 4.5
     const y = ground(x, z)
     const close = Math.hypot(x, z) < 48
     shadeFoot(g, x, z, 2.6, 0.32)

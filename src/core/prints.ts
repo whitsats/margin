@@ -4,6 +4,7 @@ import { random } from './shapes'
 
 type Print =
   | 'harbour'
+  | 'cape'
   | 'peaks'
   | 'scroll'
   | 'route'
@@ -64,7 +65,7 @@ function wash(c: Brush, top: number, bottom: number, start: string, end: string)
 
 function landscape(c: Brush, kind: Print) {
   const rnd = random(93)
-  const sea = kind === 'harbour',
+  const sea = kind === 'harbour' || kind === 'cape',
     scroll = kind === 'scroll',
     route = kind === 'route'
   const w = scroll ? 500 : 1000,
@@ -126,6 +127,44 @@ function landscape(c: Brush, kind: Print) {
       const lit = Math.abs(x - 712) < 18 + rnd() * (y - 320) * 0.54
       stroke(c, lit ? '#ffe7a8c0' : '#cde0d646', 1 + rnd() * 4, x, y, x + rnd() * 42, y)
     }
+  }
+  if (kind === 'cape') {
+    c.beginPath()
+    c.moveTo(0, 325)
+    for (const [x, y] of [
+      [138, 282],
+      [385, 305],
+      [482, 385],
+      [496, 425],
+      [556, 448],
+      [619, 528],
+      [702, 565],
+      [727, 600],
+      [0, 600],
+    ])
+      c.lineTo(x, y)
+    c.fillStyle = '#253f42'
+    c.fill()
+    stroke(c, '#799359', 23, -40, 336, 134, 282, 382, 308, 483, 405)
+    for (let i = 0; i < 5; i++) {
+      const y = 104 + 39 * i,
+        w = 32 + i * 4
+      c.beginPath()
+      c.moveTo(246 - w, y)
+      c.lineTo(246 + w, y)
+      c.lineTo(250 + w, y + 40)
+      c.lineTo(242 - w, y + 40)
+      c.fillStyle = i % 2 ? red : paper
+      c.fill()
+      if (i % 2 === 0) stroke(c, ink, 8, 252, y + 13, 252, y + 25)
+    }
+    stroke(c, ink, 21, 235, 275, 235, 291)
+    stroke(c, ink, 12, 184, 103, 308, 103)
+    stroke(c, ink, 54, 215, 74, 277, 74)
+    disc(c, '#ffda78', 246, 74, 16)
+    stroke(c, red, 16, 199, 49, 246, 24, 293, 49)
+  }
+  if (kind === 'harbour') {
     // A curved sail with a warm shadow along the leech.
     c.beginPath()
     c.moveTo(383, 145)
@@ -312,4 +351,5 @@ export function print(
   sheet.rotation.set(flat ? -Math.PI / 2 : 0, yaw, 0, 'YXZ')
   sheet.receiveShadow = true
   parent.add(sheet)
+  return sheet
 }

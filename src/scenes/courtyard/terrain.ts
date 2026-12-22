@@ -4,6 +4,7 @@ import { GroveShadows } from '../../core/shade'
 import { LeafLayers } from '../../core/leafLayers'
 import { terrainEdge, valleyRim } from '../../core/extent'
 import * as T from 'three'
+import { bambooWalk } from '../walks'
 import { buildMountainRange } from '../../core/mountains'
 import { buildOrganicStonePath, type ColliderSet } from '../../core/craft'
 import type { Surface } from '../../core/scene'
@@ -142,7 +143,7 @@ export function floor(x: number, z: number): number {
 
 export function surface(x: number, z: number): Surface {
   if (onBridge(x, z) || onPavilion(x, z)) return 'wood'
-  if (onPavilionSteps(x, z)) return 'stone'
+  if (onPavilionSteps(x, z) || bambooWalk.near(x, z, 0.5)) return 'stone'
   if (z >= 4.4 && z <= 34 && Math.abs(x - pathX(z)) < 2.2) return 'stone'
   if (z <= -17 && z >= -53 && Math.abs(x - upperTrailX(z)) < 2.2) return 'stone'
   if (pondRadius(x, z) < 1.5 && pondRadius(x, z) >= 0.99) return 'gravel'
@@ -335,24 +336,36 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
     return cells.get(key)!
   }
 
-  const addBambooClump = (cx: number, cz: number, stalks: number) => {
+  const addBambooClump = (cx: number, cz: number, stalks: number, rng = rand) => {
     const b = cluster(cx, cz)
     const bamCols = [0x4c7c3d, 0x5c8e45, 0x3f6e37]
     for (let i = 0; i < stalks; i++) {
-      const x = cx + (rand() - 0.5) * 2.1
-      const z = cz + (rand() - 0.5) * 2.1
+      const x = cx + (rng() - 0.5) * 2.1
+      const z = cz + (rng() - 0.5) * 2.1
       const y = ground(x, z)
-      const h = 5.5 + rand() * 4.0
-      const leanX = (rand() - 0.5) * 0.6
-      const leanZ = (rand() - 0.5) * 0.6
+      const h = 5.5 + rng() * 4.0
+      const leanX = (rng() - 0.5) * 0.6
+      const leanZ = (rng() - 0.5) * 0.6
       const col = bamCols[i % bamCols.length]
       b.rod(col, [x, y - 0.1, z], [x + leanX, y + h, z + leanZ], 0.052, 0.03, 5)
+      for (let j = 0; j < 6; j++) {
+        const lift = 0.34 + (i % 3) * 0.11 + j * 0.56
+        const t = (lift + 0.1) / (h + 0.1)
+        const r = 0.058 - 0.022 * t
+        const joint: XYZ = [x + leanX * t, y + lift, z + leanZ * t]
+        b.tube(0x839950, joint, r, r + 0.002, 0.032, 7)
+        if (j === 3 && i % 3 === 0) {
+          const tip: XYZ = [joint[0] + 0.41 * Math.sin(i + cx), joint[1] + 0.35, joint[2] + 0.42 * Math.cos(i + cx)]
+          b.rod(col, joint, tip, 0.014, 0.005)
+          b.bamboo(tip, i + cx)
+        }
+      }
       for (let k = 0; k < 4; k++) {
         const ly = y + h * (0.62 + k * 0.12)
         const t = (ly - y) / h
-        const tip: XYZ = [x + leanX * t + (rand() - 0.5) * 0.55, ly, z + leanZ * t + (rand() - 0.5) * 0.55]
+        const tip: XYZ = [x + leanX * t + (rng() - 0.5) * 0.55, ly, z + leanZ * t + (rng() - 0.5) * 0.55]
         b.rod(col, [x + leanX * (t - 0.035), ly - h * 0.035, z + leanZ * (t - 0.035)], tip, 0.017, 0.006, 5)
-        b.bamboo(tip, rand() * 6)
+        b.bamboo(tip, rng() * 6)
       }
     }
     colliders.circle(cx, cz, 0.92)
@@ -478,6 +491,11 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
     }
   }
 
+  const grove = random(5679)
+  for (const [x,z,n] of [[11,7.55,5],[17.5,14,6],[22,8.4,5],[27.6,4.1,7],[21,2.4,4],
+    [20.1,-3.8,7],[22.1,-6,8],[24.7,-5.8,7],[26.1,-2.5,6]]) {
+    addBambooClump(x, z, n, grove)
+  }
   const clock = { value: 0 }
   const leaves = createBiomeCanopyMaterial(clock, 'autumn')
   const mat = createBarkMaterial()
@@ -547,8 +565,10 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
         const width = isReed ? 0.52 : 0.37 + 0.26 * verge
         dummy.scale.set(width, h, width)
         dummy.updateMatrix()
+        const tint = grassPalette[Math.floor(rand() * grassPalette.length)]
+        if (bambooWalk.near(x, z, 0.68)) continue
         mesh.setMatrixAt(count, dummy.matrix)
-        mesh.setColorAt(count++, col.set(grassPalette[Math.floor(rand() * grassPalette.length)]))
+        mesh.setColorAt(count++, col.set(tint))
       }
       mesh.count = count
       if (!count) continue
@@ -572,9 +592,11 @@ export function makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
     dummy.position.set(x, y, z)
     dummy.rotation.set((rand() - 0.5) * 0.25, rand() * 6.28, (rand() - 0.5) * 0.25)
     dummy.scale.setScalar(0.36 + rand() * 0.38)
+    const tint = flowerPalette[Math.floor(rand() * flowerPalette.length)]
+    if (bambooWalk.near(x, z, 0.7) || Math.hypot(x - 22.85, z + 3.65) < 1.65) continue
     dummy.updateMatrix()
     flowerMesh.setMatrixAt(fCount, dummy.matrix)
-    flowerMesh.setColorAt(fCount++, col.set(flowerPalette[Math.floor(rand() * flowerPalette.length)]))
+    flowerMesh.setColorAt(fCount++, col.set(tint))
   }
   flowerMesh.count = fCount
   flowerMesh.computeBoundingSphere()

@@ -15,6 +15,8 @@ import {
   windChimePos,
 } from './pavilion'
 import { createPondAndLeaves } from './pond'
+import { buildMill, wheelPoint } from './wheel'
+import { bambooWalk } from '../walks'
 import {
   floor,
   ground,
@@ -77,6 +79,7 @@ export function createCourtyardScene(scene: T.Scene): SceneInstance & {
   const pondCenter = new T.Vector3(0, 3.6, -2.5)
 
   const interactions = new InteractionList()
+  const updateMill = buildMill(scene, colliders, interactions)
   for (const [x, z] of arch.pillars) interactions.pillar(x, z, 4.28, 7.58, 0.155)
   for (const [x, z] of arch.lanternPositions) {
     interactions.add({
@@ -184,13 +187,15 @@ export function createCourtyardScene(scene: T.Scene): SceneInstance & {
       const night = sky.update(dt, clock, eye)
       flora.update(clock, eye)
       const splash = pond.update(dt, clock, eye)
+      const millDistance = updateMill(dt, clock, eye)
       arch.update(dt, clock, night, lanternsLit)
       return {
         night,
+        dynamicShadows: millDistance < 28,
         event: splash ? { kind: 'water' } : undefined,
         audio: {
           ...silentAudioFrame(night),
-          waterDistance: Math.max(0, eye.distanceTo(pondCenter) - 5.5),
+          waterDistance: Math.min(millDistance, Math.max(0, eye.distanceTo(pondCenter) - 5.5)),
           chimeDistance: eye.distanceTo(chimeTarget),
           windStrength: 0.35,
         },
@@ -211,6 +216,7 @@ export const courtyardScene: SceneDescriptor = {
     { name: '锦鲤池', x: 0.5, z: -0.58, lookAt: [feedingSpot.x, waterY, feedingSpot.y] },
     { name: '听风亭', x: 2.2, z: -9.8, lookAt: windChimePos },
     { name: '风笺架', x: -10.6, z: -32.4, lookAt: windNotesPos },
+    { name: '竹水车', ...bambooWalk.end, lookAt: wheelPoint },
   ],
   returnLabel: '回到山门',
   themeColor: '#9c5a44',

@@ -9,6 +9,8 @@ import { deskActions } from '../../core/desk'
 import { eyeHeight, silentAudioFrame, type Action, type SceneDescriptor, type SceneInstance } from '../../core/scene'
 import { createCloudSeaAndPeaks } from './clouds'
 import { buildPicnic, kiteTarget } from './picnic'
+import { buildPinwheels, pinwheelPoint } from './pinwheels'
+import { pinwheelWalk } from '../walks'
 import { balloonFlight } from './balloons'
 import {
   beaconSwitchPos,
@@ -78,6 +80,7 @@ export function createHighlandScene(scene: T.Scene): SceneInstance & {
   const inside = (eye: T.Vector3) => inObservatory(eye.x, eye.z)
   const interactions = new InteractionList()
   const animatePicnic = buildPicnic(scene, colliders, interactions)
+  const spin = buildPinwheels(scene, colliders, interactions)
   const eagles = flights(scene, false)
   const balloons = balloonFlight(scene)
   const nearBalloon = balloons.near.position
@@ -216,6 +219,7 @@ export function createHighlandScene(scene: T.Scene): SceneInstance & {
       meadow.update(clock, eye)
       clouds.update()
       animatePicnic(dt, clock)
+      spin(dt, clock)
       balloons.update(clock, night)
       eagles.update(clock)
       arch.update(dt, clock, night, beaconLit)
@@ -253,6 +257,7 @@ export const highlandScene: SceneDescriptor = {
       z: -27.4,
       lookAt: [highlandScopePos[0], highlandScopePos[1] + 1.44, highlandScopePos[2]],
     },
+    { name: '纸风车坡', ...pinwheelWalk.end, lookAt: pinwheelPoint },
   ],
   returnLabel: '回到坡口',
   themeColor: '#5694bf',

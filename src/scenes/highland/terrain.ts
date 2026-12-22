@@ -4,6 +4,7 @@ import { GroveShadows } from '../../core/shade'
 import { LeafLayers } from '../../core/leafLayers'
 import { terrainEdge } from '../../core/extent'
 import * as T from 'three'
+import { pinwheelWalk } from '../walks'
 import { buildOrganicStonePath, buildRusticFence, type ColliderSet } from '../../core/craft'
 import { createBarkMaterial, createBiomeCanopyMaterial, FoliageCell } from '../../core/foliage'
 import type { Surface } from '../../core/scene'
@@ -463,6 +464,7 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, bank
         const nearPicnic = smooth(5.5, 2.5, Math.hypot(x - picnic.x, z - picnic.z))
         const length = fine ? 0.1 + 0.1 * rand() + 0.09 * patch : 0.24 + 0.18 * rand() + 0.13 * patch
         let h = length * (0.33 + 0.67 * verge) * (1 - 0.13 * nearPicnic)
+        if (pinwheelWalk.near(x, z, 0.78)) h *= 0.36
         for (const pad of pads) h *= mix(0.105, 1, smooth(1.02, 1.52, Math.hypot(x - pad.x, z - pad.z)))
         dummy.position.set(x, y - 0.008, z)
         dummy.quaternion.setFromUnitVectors(up, slopeNormal.set(-dx, 1, -dz).normalize())
@@ -496,7 +498,9 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, bank
     [-3.91, -16.45, 0.34, 2],
     [-4.15, -17.05, 0.42, 4],
   ]
-  const flowerMesh = new T.InstancedMesh(blossom, flowerMat, 1400 + pockets.length * 7)
+  const garden = random(388)
+  const clusters = 105
+  const flowerMesh = new T.InstancedMesh(blossom, flowerMat, 1400 + (pockets.length + clusters) * 7)
   let fCount = 0
   for (const [cx, cz, height, color] of pockets) {
     for (let i = 0; i < 7; i++) {
@@ -533,6 +537,23 @@ export function makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, bank
     dummy.updateMatrix()
     flowerMesh.setMatrixAt(fCount, dummy.matrix)
     flowerMesh.setColorAt(fCount++, col.set(flowerPalette[Math.floor(rand() * flowerPalette.length)]))
+  }
+  // Reuse the wind-animated flower mesh and preserve the original meadow's seed.
+  for (let i = 0; i < clusters; i++) {
+    const { x, z } = i < 47
+      ? pinwheelWalk.at(2 + garden() * 31, (i % 2 ? 1 : -1) * (1.05 + garden() * 1.48))
+      : { x: 29.7 + garden() * 7, z: 7.1 + garden() * 7.2 }
+    const shade = flowerPalette[Math.floor(garden() * flowerPalette.length)]
+    for (let k = 0; k < 7; k++) {
+      const a = x + garden() - .5, b = z + garden() - .5
+      if (pinwheelWalk.near(a,b,.83) || colliders.hits(a,b)) continue
+      dummy.position.set(a, ground(a,b), b)
+      dummy.rotation.set(garden() * .5 - .25, garden() * 6.28, garden() * .5 - .25)
+      dummy.scale.setScalar(.38 + garden() * .45)
+      dummy.updateMatrix()
+      flowerMesh.setMatrixAt(fCount, dummy.matrix)
+      flowerMesh.setColorAt(fCount++, col.set(shade))
+    }
   }
   flowerMesh.count = fCount
   flowerMesh.computeBoundingSphere()

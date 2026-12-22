@@ -2,6 +2,7 @@ import { trailEdges } from '../../core/verge'
 import { GroveShadows } from '../../core/shade'
 import { LeafLayers } from '../../core/leafLayers'
 import * as T from 'three'
+import { easelWalk } from '../walks'
 import { createBarkMaterial, createBiomeCanopyMaterial, FoliageCell } from '../../core/foliage'
 import { Batch, random, type XYZ } from '../../core/shapes'
 import { buildBroadleafTree, buildCypressTree } from '../../core/trees'
@@ -277,8 +278,10 @@ export function plant(scene: T.Scene, blocks: Obstacle[], land: T.PlaneGeometry,
         const edge = T.MathUtils.smoothstep(trailDistance(x, z), 1.4, 2.36)
         dummy.scale.set(0.48 + 0.2 * edge, h * (0.45 + 0.55 * edge), 0.48 + 0.2 * edge)
         dummy.updateMatrix()
+        const tint = pick(grassColors)
+        if (easelWalk.near(x, z, 0.67)) continue
         mesh.setMatrixAt(count, dummy.matrix)
-        mesh.setColorAt(count++, color.set(pick(grassColors)))
+        mesh.setColorAt(count++, color.set(tint))
       }
       mesh.count = count
       if (!count) continue
@@ -314,6 +317,7 @@ export function plant(scene: T.Scene, blocks: Obstacle[], land: T.PlaneGeometry,
         dummy.rotation.set(rnd() * 0.4 - 0.21, rnd() * 6.28, rnd() * 0.4 - 0.19)
         dummy.scale.setScalar(0.35 + rnd() * 0.48)
         dummy.updateMatrix()
+        if (easelWalk.near(px, pz, 0.72)) continue
         const key = cellKey(px, pz, 14)
         if (!patches.has(key)) patches.set(key, [])
         patches.get(key)!.push({ transform: dummy.matrix.clone(), shade })

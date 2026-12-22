@@ -498,6 +498,15 @@ dd {
   display: none;
 }
 @media (max-width: 475px) {
+  #stops {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 124px));
+    gap: 0 8px;
+  }
+  #stops::before {
+    grid-column: 1 / -1;
+    padding-top: 8px;
+  }
   .pause-places {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 124px));
