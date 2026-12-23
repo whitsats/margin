@@ -9,7 +9,11 @@ export const eyeHeight = {
 
 export type Surface = 'grass' | 'wood' | 'stone' | 'snow' | 'gravel'
 
-export type SoundEvent = { kind: 'chime' | 'bell' | 'whistle' | 'water' | 'snow' | 'rustle' }
+export type SoundEvent = {
+  kind: 'chime' | 'bell' | 'whistle' | 'water' | 'snow' | 'rustle' | 'clack' | 'marimba' | 'sizzle'
+  /** Optional MIDI note or phrase index for pitched acoustic events. */
+  note?: number
+}
 
 export interface RestSpot {
   exitLabel: string
@@ -17,6 +21,8 @@ export interface RestSpot {
   posture?: 'reclining' | 'standing'
   /** A desk shares its page sequence with the standing interaction. */
   reading?: { label: string; read: () => string }
+  /** Optional gentle secondary action while seated or reclining (e.g. sway hammock or swing). */
+  extra?: { label: string; use: () => Action }
   /** Point above the dock ladder used on the way to a moving seat. */
   boarding?: T.Vector3
   /** Update a moving seat and return its heading change, preserving free look. */

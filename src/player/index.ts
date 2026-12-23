@@ -112,6 +112,10 @@ export class Walker {
     return this.rest?.reading
   }
 
+  get extra() {
+    return this.rest?.extra
+  }
+
   private releaseSpot() {
     this.rest?.leave?.()
     this.rest = undefined

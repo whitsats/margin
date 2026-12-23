@@ -270,6 +270,36 @@ export class Soundscape {
       // Distant melancholy train horn / whistle.
       m.tone(m.music, t, 311.13, 0.036, 2.4, 309, 0.24, 'triangle')
       m.tone(m.music, t + 0.04, 466.16, 0.024, 2.2, 463, 0.26, 'sine')
+    } else if (event.kind === 'clack') {
+      // Crisp hollow bamboo knock against wet river stone (shishi-odoshi), followed by soft splash.
+      m.tone(m.music, t, 540, 0.078, 0.28, 498, 0.002, 'triangle')
+      m.tone(m.music, t, 1140, 0.042, 0.14, 1080, 0.001, 'sine')
+      m.rustle(m.master, t, 1480, 0.16, 0.055, 0.001)
+      m.rustle(m.master, t + 0.025, 860, 0.045, 0.24, 0.02)
+    } else if (event.kind === 'marimba') {
+      // Gentle mountain wooden marimba phrase echoing across the valley.
+      const phrases = [
+        [67, 71, 74, 79, 76],
+        [74, 71, 69, 67, 74],
+        [64, 67, 71, 74, 71],
+        [79, 76, 74, 71, 67],
+      ]
+      const seq = phrases[(event.note ?? 0) % phrases.length]
+      seq.forEach((midi, i) => {
+        const at = t + i * 0.235
+        const hz = pitch(midi)
+        m.tone(m.music, at, hz, 0.046, 1.55, hz, 0.004, 'sine')
+        m.tone(m.music, at, hz * 3.98, 0.011, 0.14, hz * 3.95, 0.002, 'triangle')
+        m.rustle(m.master, at, 1600, 0.028, 0.035, 0.001)
+      })
+    } else if (event.kind === 'sizzle') {
+      // Warm charcoal crackle & ember puff when stoking the brazier.
+      m.rustle(m.master, t, 2400, 0.12, 0.42, 0.02)
+      for (let i = 0; i < 4; i++) {
+        const at = t + 0.05 + i * random(0.06, 0.11)
+        m.rustle(m.master, at, random(1800, 4200), random(0.09, 0.17), 0.045, 0.001)
+        m.tone(m.master, at, random(420, 760), 0.032, 0.045, 160, 0.001)
+      }
     }
   }
 

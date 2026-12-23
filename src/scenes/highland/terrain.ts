@@ -4,7 +4,7 @@ import { GroveShadows } from '../../core/shade'
 import { LeafLayers } from '../../core/leafLayers'
 import { terrainEdge } from '../../core/extent'
 import * as T from 'three'
-import { pinwheelWalk } from '../walks'
+import { pinwheelWalk, westRidgeWalk } from '../walks'
 import { buildOrganicStonePath, buildRusticFence, type ColliderSet } from '../../core/craft'
 import { createBarkMaterial, createBiomeCanopyMaterial, FoliageCell } from '../../core/foliage'
 import type { Surface } from '../../core/scene'
@@ -128,7 +128,7 @@ export function floor(x: number, z: number): number {
 
 export function surface(x: number, z: number): Surface {
   if (onOverlook(x, z) || inObservatory(x, z)) return 'wood'
-  if (pathDistance(x, z) < 1.9) return 'stone'
+  if (pathDistance(x, z) < 1.9 || westRidgeWalk.near(x, z, 0.5)) return 'stone'
   return 'grass'
 }
 
@@ -341,8 +341,8 @@ export function* makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, ban
   for (let i = 0; i < 65; i++) {
     if (i % 12 === 0) yield
     const x = (rand() - 0.5) * 98
-    const z = (rand() - 0.5) * 105 + 4
-    const y = ground(x, z)
+    let z = (rand() - 0.5) * 105 + 4
+    let y = ground(x, z)
     if (y < 21.5 || pathDistance(x, z) < 5.5 || onOverlook(x, z)) continue
     if (
       Math.hypot(x + 11.5, z - 4) < 7.5 ||
@@ -352,6 +352,10 @@ export function* makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, ban
       continue
     if (x > 1.5 && x < 12.5 && z > -9 && z < 2) continue
     if (Math.abs(x) < 12 && z < -20) continue
+    if (Math.hypot(x + 25.4, z + 19.0) < 5.5 || westRidgeWalk.near(x, z, 2.8)) {
+      z += 13.0
+      y = ground(x, z)
+    }
     const close = Math.hypot(x, z) < 38
     shadeFoot(g, x, z, 2.8)
     colliders.circle(x, z, 0.45)
@@ -377,9 +381,14 @@ export function* makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, ban
       continue
     if (x > 2.5 && x < 11.5 && z > -8 && z < 1) continue
     const s = 0.34 + rand() * 0.9
-    shadeFoot(g, x, z, 0.8 + s)
     const b = cluster(x, z)
     const isShrub = rand() < 0.56
+    const skipMarimba =
+      Math.hypot(x + 25.4, z + 19.0) < 3.8 ||
+      westRidgeWalk.near(x, z, 1.45) ||
+      Math.hypot(x + 12.9, z + 14.2) < 2.4 ||
+      Math.hypot(x + 19.2, z + 10.3) < 1.8
+    if (!skipMarimba) shadeFoot(g, x, z, 0.8 + s)
     for (let j = 0; j < 3; j++) {
       const a = s * (0.48 + j * 0.24)
       const palette = isShrub ? shrubCols : rockCols
@@ -388,13 +397,14 @@ export function* makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, ban
         v = z + (rand() - 0.5) * s * 0.7
       const angle = rand() * 6,
         base = ground(u, v)
+      if (skipMarimba) continue
       if (isShrub) {
         b.shrub(shade, [u, base, v], a, angle, Math.hypot(x, z) < 42)
       } else {
         rocks.stone(shade, [u, base + 0.07 * a, v], [a, 0.61 * a, 0.87 * a], [0.08, angle, 0.14])
       }
     }
-    if (!isShrub && s > 0.78) colliders.circle(x, z, s * 0.65)
+    if (!skipMarimba && !isShrub && s > 0.78) colliders.circle(x, z, s * 0.65)
   }
 
   const clock = { value: 0 }
@@ -478,7 +488,8 @@ export function* makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, ban
         const nearPicnic = smooth(5.5, 2.5, Math.hypot(x - picnic.x, z - picnic.z))
         const length = fine ? 0.1 + 0.1 * rand() + 0.09 * patch : 0.24 + 0.18 * rand() + 0.13 * patch
         let h = length * (0.33 + 0.67 * verge) * (1 - 0.13 * nearPicnic)
-        if (pinwheelWalk.near(x, z, 0.78)) h *= 0.36
+        if (pinwheelWalk.near(x, z, 0.78) || westRidgeWalk.near(x, z, 0.78)) h *= 0.36
+        if (Math.hypot(x + 25.4, z + 19.0) < 2.2) h *= 0.25
         for (const pad of pads) h *= mix(0.105, 1, smooth(1.02, 1.52, Math.hypot(x - pad.x, z - pad.z)))
         dummy.position.set(x, y - 0.008, z)
         dummy.quaternion.setFromUnitVectors(up, slopeNormal.set(-dx, 1, -dz).normalize())
@@ -549,8 +560,10 @@ export function* makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, ban
     dummy.rotation.set((rand() - 0.5) * 0.28, rand() * 6.28, (rand() - 0.5) * 0.28)
     dummy.scale.setScalar(0.42 + rand() * 0.42)
     dummy.updateMatrix()
+    const shade = flowerPalette[Math.floor(rand() * flowerPalette.length)]
+    if (westRidgeWalk.near(x, z, 0.78) || Math.hypot(x + 25.4, z + 19.0) < 2.3) continue
     flowerMesh.setMatrixAt(fCount, dummy.matrix)
-    flowerMesh.setColorAt(fCount++, col.set(flowerPalette[Math.floor(rand() * flowerPalette.length)]))
+    flowerMesh.setColorAt(fCount++, col.set(shade))
   }
   // Reuse the wind-animated flower mesh and preserve the original meadow's seed.
   for (let i = 0; i < clusters; i++) {

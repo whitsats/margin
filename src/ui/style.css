@@ -268,9 +268,10 @@ h1 i {
 }
 #stops {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: clamp(10px, 4vw, 22px);
+  gap: 2px clamp(10px, 2.6vw, 18px);
   margin-top: 1vh;
   font-size: 13px;
   letter-spacing: 0.08em;

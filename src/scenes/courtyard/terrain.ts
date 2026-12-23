@@ -4,7 +4,7 @@ import { GroveShadows } from '../../core/shade'
 import { LeafLayers } from '../../core/leafLayers'
 import { terrainEdge, valleyRim } from '../../core/extent'
 import * as T from 'three'
-import { bambooWalk } from '../walks'
+import { bambooWalk, westWalk } from '../walks'
 import { buildMountainRange } from '../../core/mountains'
 import { buildOrganicStonePath, type ColliderSet } from '../../core/craft'
 import type { Surface } from '../../core/scene'
@@ -143,7 +143,7 @@ export function floor(x: number, z: number): number {
 
 export function surface(x: number, z: number): Surface {
   if (onBridge(x, z) || onPavilion(x, z)) return 'wood'
-  if (onPavilionSteps(x, z) || bambooWalk.near(x, z, 0.5)) return 'stone'
+  if (onPavilionSteps(x, z) || bambooWalk.near(x, z, 0.5) || westWalk.near(x, z, 0.5)) return 'stone'
   if (z >= 4.4 && z <= 34 && Math.abs(x - pathX(z)) < 2.2) return 'stone'
   if (z <= -17 && z >= -53 && Math.abs(x - upperTrailX(z)) < 2.2) return 'stone'
   if (pondRadius(x, z) < 1.5 && pondRadius(x, z) >= 0.99) return 'gravel'
@@ -422,13 +422,20 @@ export function* makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
   // Expansive surrounding autumn mountain forest across the full ~160m valley!
   for (let i = 0; i < 360; i++) {
     if (i % 12 === 0) yield
-    const x = (rand() - 0.5) * 185
+    let x = (rand() - 0.5) * 185
     const z = (rand() - 0.5) * 185 - 8
     if (pondRadius(x, z) < 1.65) continue
     if (Math.abs(x) < 9.5 && z < -6 && z > -19) continue
     if (z > 3.5 && z < 38 && Math.abs(x - pathX(z)) < 5.0) continue
     if (z < -16 && z > -55 && Math.abs(x - upperTrailX(z)) < 5.0) continue
     if (Math.hypot(x - upperTrailX(-50), z + 50) < 8.5) continue
+    // Keep the west maple swing glade and its sightline to the bridge clear without reseeding the forest.
+    if (
+      Math.hypot(x + 20.2, z + 4.4) < 6.4 ||
+      Math.hypot(x + 18.2, z + 7.5) < 4.6 ||
+      (x > -21.5 && x < -13.5 && z > -8.0 && z < -1.8)
+    )
+      x -= 8.5
     const y = ground(x, z)
     const b = cluster(x, z)
     const close = Math.hypot(x, z + 6) < 48
@@ -485,16 +492,23 @@ export function* makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
     if (Math.abs(x) < 8 && z < -15.5 && z > -18.8) continue
     const y = ground(x, z)
     const s = 0.24 + rand() * 0.58
-    shadeFoot(g, x, z, 0.8 + s)
     const b = cluster(x, z)
     const isShrub = rand() < 0.74
-    if (!isShrub && s > 0.72) colliders.circle(x, z, s * 0.68)
+    const skipSwing =
+      Math.hypot(x + 20.2, z + 4.4) < 4.2 ||
+      Math.hypot(x + 18.2, z + 7.5) < 2.8 ||
+      westWalk.near(x, z, 1.35)
+    if (!skipSwing) {
+      shadeFoot(g, x, z, 0.8 + s)
+      if (!isShrub && s > 0.72) colliders.circle(x, z, s * 0.68)
+    }
     for (let j = 0; j < 3; j++) {
       const a = s * (0.52 + j * 0.22)
       const shade = isShrub ? shrubCols[Math.floor(rand() * shrubCols.length)] : 0x73736b
       const u = x + (rand() - 0.5) * s * 0.8,
         v = z + (rand() - 0.5) * s * 0.8
       const spin = rand() * 6
+      if (skipSwing) continue
       if (isShrub) b.shrub(shade, [u, ground(u, v), v], a, spin, Math.hypot(x, z) < 42, 'maple')
       else b.lump(shade, [u, y + a * 0.18, v], [a * 1.1, a * 0.55, a], [0.08, spin, 0.1], 1, 0.26)
     }
@@ -582,7 +596,13 @@ export function* makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
         dummy.scale.set(width, h, width)
         dummy.updateMatrix()
         const tint = grassPalette[Math.floor(rand() * grassPalette.length)]
-        if (bambooWalk.near(x, z, 0.68)) continue
+        if (
+          bambooWalk.near(x, z, 0.68) ||
+          westWalk.near(x, z, 0.68) ||
+          Math.hypot(x + 20.2, z + 4.4) < 2.6 ||
+          Math.hypot(x + 18.2, z + 7.5) < 1.8
+        )
+          continue
         mesh.setMatrixAt(count, dummy.matrix)
         mesh.setColorAt(count++, col.set(tint))
       }
@@ -609,7 +629,14 @@ export function* makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
     dummy.rotation.set((rand() - 0.5) * 0.25, rand() * 6.28, (rand() - 0.5) * 0.25)
     dummy.scale.setScalar(0.36 + rand() * 0.38)
     const tint = flowerPalette[Math.floor(rand() * flowerPalette.length)]
-    if (bambooWalk.near(x, z, 0.7) || Math.hypot(x - 22.85, z + 3.65) < 1.65) continue
+    if (
+      bambooWalk.near(x, z, 0.7) ||
+      westWalk.near(x, z, 0.7) ||
+      Math.hypot(x - 22.85, z + 3.65) < 1.65 ||
+      Math.hypot(x + 20.2, z + 4.4) < 2.6 ||
+      Math.hypot(x + 18.2, z + 7.5) < 1.8
+    )
+      continue
     dummy.updateMatrix()
     flowerMesh.setMatrixAt(fCount, dummy.matrix)
     flowerMesh.setColorAt(fCount++, col.set(tint))

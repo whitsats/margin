@@ -10,7 +10,8 @@ import { eyeHeight, staged, silentAudioFrame, type Action, type SceneDescriptor,
 import { createCloudSeaAndPeaks } from './clouds'
 import { buildPicnic, kiteTarget } from './picnic'
 import { buildPinwheels, pinwheelPoint } from './pinwheels'
-import { pinwheelWalk } from '../walks'
+import { buildMarimba, marimbaPoint } from './marimba'
+import { pinwheelWalk, westRidgeWalk } from '../walks'
 import { balloonFlight } from './balloons'
 import {
   beaconSwitchPos,
@@ -88,6 +89,8 @@ function* buildHighlandScene(scene: T.Scene): Generator<void, SceneInstance & {
   const animatePicnic = yield* buildPicnic(scene, colliders, interactions)
   yield
   const spin = buildPinwheels(scene, colliders, interactions)
+  yield
+  const playMarimba = buildMarimba(scene, colliders, interactions)
   yield
   const eagles = flights(scene, false)
   yield
@@ -229,6 +232,7 @@ function* buildHighlandScene(scene: T.Scene): Generator<void, SceneInstance & {
       clouds.update()
       animatePicnic(dt, clock)
       spin(dt, clock)
+      playMarimba(dt, clock)
       balloons.update(clock, night)
       eagles.update(clock)
       arch.update(dt, clock, night, beaconLit)
@@ -267,6 +271,7 @@ export const highlandScene: SceneDescriptor = {
       lookAt: [highlandScopePos[0], highlandScopePos[1] + 1.44, highlandScopePos[2]],
     },
     { name: '纸风车坡', ...pinwheelWalk.end, lookAt: pinwheelPoint },
+    { name: '山风木琴', ...westRidgeWalk.end, lookAt: marimbaPoint },
   ],
   returnLabel: '回到坡口',
   themeColor: '#5694bf',

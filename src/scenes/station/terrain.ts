@@ -10,6 +10,7 @@ import { createBarkMaterial, createBiomeCanopyMaterial } from '../../core/foliag
 import type { Surface } from '../../core/scene'
 import { Batch, clamp, mix, random, smooth, type XYZ } from '../../core/shapes'
 import { buildSpruceTree } from '../../core/trees'
+import { eastWalk } from '../walks'
 import { powderMaterial, WinterCell } from './powder'
 import { railAxis } from './runningGear'
 
@@ -309,8 +310,9 @@ export function* makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
     if (Math.hypot(x - 24, z + 10) < 7.5) continue
     if (x > 6.5 && x < 24 && z > 2 && z < 15) continue
     if (z > 9 && z < 36 && Math.abs(x - pathX(z)) < 5.9) continue
-    // Leave the post shelter clear of low boughs without reseeding the forest.
+    // Leave the post shelter & east warming hut clear of low boughs without reseeding the forest.
     if (Math.hypot(x + 17.6, z - 2.25) < 3.6) z -= 4.5
+    if (Math.hypot(x - 25.4, z + 13.2) < 5.8) z -= 6.5
     const y = ground(x, z)
     const close = Math.hypot(x, z) < 48
     shadeFoot(g, x, z, 2.6, 0.32)
@@ -345,6 +347,8 @@ export function* makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
       (x > -11 && x < 5 && z < 14 && z > -24) ||
       Math.abs(x - pathX(z)) < 4.6 ||
       Math.hypot(x - 24, z + 10) < 5 ||
+      Math.hypot(x - 25.4, z + 13.2) < 4.4 ||
+      eastWalk.near(x, z, 1.4) ||
       (z > 3 && z < 15 && x > 6)
     )
       continue
@@ -433,6 +437,7 @@ export function* makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
     dummy.rotation.set((rand() - 0.5) * 0.25, rand() * 6.28, (rand() - 0.5) * 0.25)
     dummy.scale.set(0.65, 0.35 + rand() * 0.42, 0.65)
     if (Math.hypot(x - snowmanX, z - 18) < 1.55) continue
+    if (eastWalk.near(x, z, 0.72) || Math.hypot(x - 25.4, z + 13.2) < 2.8) continue
     dummy.updateMatrix()
     reedMesh.setMatrixAt(rCount, dummy.matrix)
     reedMesh.setColorAt(rCount++, col.set(reedCols[i % reedCols.length]))

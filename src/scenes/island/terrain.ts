@@ -1,6 +1,6 @@
 import { terrainEdge } from '../../core/extent'
 import * as T from 'three'
-import { easelWalk } from '../walks'
+import { easelWalk, hammockWalk } from '../walks'
 import { clamp, mix, random, smooth, type XYZ } from '../../core/shapes'
 import { groundMaterial } from '../../core/soil'
 import { WornFlagstones } from '../../core/stone'
@@ -152,7 +152,7 @@ export function surface(x: number, z: number): 'wood' | 'stone' | 'grass' {
   if (towerStep(x, z)) return 'stone'
   return deck(x, z) || platform(x, z) || (x > -11.4 && x < -4.6 && z > -1.6 && z < 4.6)
     ? 'wood'
-    : trailDistance(x, z) < 1.65 || easelWalk.near(x, z, 0.5)
+    : trailDistance(x, z) < 1.65 || easelWalk.near(x, z, 0.5) || hammockWalk.near(x, z, 0.5)
       ? 'stone'
       : 'grass'
 }

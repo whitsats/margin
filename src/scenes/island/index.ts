@@ -13,7 +13,8 @@ import { deck, floor, ground, makeTerrain, surface } from './terrain'
 import { plant } from './vegetation'
 import { islandAtmosphere } from './weather'
 import { buildEasel, canvasPoint } from './easel'
-import { easelWalk } from '../walks'
+import { buildHammock, hammockPoint } from './hammock'
+import { easelWalk, hammockWalk } from '../walks'
 
 export { Facilities } from './facilities'
 export { floor, pathX } from './terrain'
@@ -47,6 +48,8 @@ function* buildIslandScene(scene: T.Scene): Generator<void, SceneInstance & {
   const trip = addSeaTrip(scene, items.interactions, sky.wake)
   yield
   const flutter = buildEasel(scene, obstacles, items.interactions)
+  yield
+  const swayHammock = buildHammock(scene, obstacles, items.interactions)
 
   const worldBlocked = (x: number, z: number) => {
     for (const [cx, cz, r] of obstacles) if ((x - cx) ** 2 + (z - cz) ** 2 < r * r) return true
@@ -100,6 +103,7 @@ function* buildIslandScene(scene: T.Scene): Generator<void, SceneInstance & {
       landmarks(clock, night)
       coast.update(clock)
       flutter(clock)
+      swayHammock(dt, clock, night)
       const springDistance = cascade(clock, night, eye)
       items.update(dt, clock, night)
       const splash = trip(clock, night)
@@ -133,6 +137,7 @@ export const islandScene: SceneDescriptor = {
     { name: '篝火旁', x: -15.1, z: 7.8, lookAt: [-12.75, 11.92, 7.15] },
     { name: '灯塔下', x: 8.9, z: -33.27, lookAt: [10, 27.45, -36.1] },
     { name: '写生坡', ...easelWalk.end, lookAt: canvasPoint },
+    { name: '南湾吊床', ...hammockWalk.end, lookAt: hammockPoint },
   ],
   returnLabel: '回到栈道',
   themeColor: '#749f9a',

@@ -836,6 +836,96 @@ test('四景的岔路可双向通行，停靠点对准可用设施，卸载不�
   }
 })
 
+test('四景新增的悠闲岔路、指路牌与慢互动均可通行、触发并完整释放', async () => {
+  const { hammockWalk, eastWalk, westWalk, westRidgeWalk } = await server.ssrLoadModule('/src/scenes/walks.ts')
+  const { shishiPoint } = await server.ssrLoadModule('/src/scenes/courtyard/swing.ts')
+  const walks = { island: hammockWalk, station: eastWalk, courtyard: westWalk, highland: westRidgeWalk }
+  const signNames = {
+    island: 'island-signpost',
+    station: 'station-signpost',
+    courtyard: 'courtyard-signpost',
+    highland: 'highland-signpost',
+  }
+  const scene = new Scene()
+  for (const desc of scenes) {
+    const inst = desc.create(scene)
+    assert.ok(scene.getObjectByName(signNames[desc.id]), 'missing signpost in ' + desc.id)
+    const path = walks[desc.id]
+    for (const offset of [-0.38, 0, 0.38]) {
+      let previous
+      for (let d = 0; d < path.length + 0.2; d += 0.2) {
+        const { x, z } = path.at(d, offset)
+        const y = inst.terrain.floor(x, z)
+        assert.ok(inst.terrain.canWalk(x, z), `${desc.id} new walk blocked at ${x}, ${z}`)
+        if (previous !== undefined) assert.ok(Math.abs(y - previous) < 0.31, `steep step in ${desc.id}`)
+        previous = y
+      }
+    }
+    const camera = new PerspectiveCamera()
+    const walker = new Walker(camera, inst.terrain, () => {})
+    const stop = desc.stops.find(({ x, z }) => x === path.end.x && z === path.end.z)
+    assert.ok(stop && walker.visit(stop), 'cannot visit new stop in ' + desc.id)
+    const focus = () => inst.target(camera.position, camera.getWorldDirection(new Vector3()))
+    assert.ok(focus(), 'no focus at new stop in ' + desc.id)
+
+    if (desc.id === 'island' || desc.id === 'courtyard') {
+      const sit = focus().use()
+      assert.equal(sit.kind, 'sit')
+      assert.ok(sit.rest?.extra && sit.rest?.advance)
+      walker.pose(sit.kind, sit.eye, sit.yaw, sit.pitch, sit.rest)
+      const startEye = camera.position.clone()
+      const push = sit.rest.extra.use()
+      assert.equal(push.kind, 'toast')
+      assert.equal(push.sound.kind, 'rustle')
+      walker.update(0.35, 0.35)
+      assert.ok(camera.position.distanceTo(startEye) > 0.02, desc.id + ' should sway gently')
+      walker.stand()
+      if (desc.id === 'courtyard') {
+        const nearShishi = new Vector3(-17.8, inst.terrain.floor(-17.8, -5.8) + eyeHeight.standing, -5.8)
+        const shishi = inst.target(nearShishi, new Vector3(...shishiPoint).sub(nearShishi).normalize())
+        assert.ok(shishi)
+        const knock = shishi.use()
+        assert.equal(knock.kind, 'toast')
+        assert.equal(knock.sound.kind, 'clack')
+        let clacked = false
+        for (let i = 0; i < 40; i++) {
+          if (inst.update(0.1, i * 0.1, nearShishi).event?.kind === 'clack') clacked = true
+        }
+        assert.ok(clacked, 'shishi-odoshi auto clack')
+      }
+    } else if (desc.id === 'station') {
+      const texts = new Set()
+      for (let i = 0; i < 4; i++) {
+        const res = focus().use()
+        assert.equal(res.kind, 'toast')
+        assert.equal(res.sound.kind, 'sizzle')
+        texts.add(res.text)
+      }
+      assert.equal(texts.size, 4)
+      const state = inst.update(0.1, 1, camera.position)
+      assert.equal(state.audio.fireLit, true)
+      assert.ok(state.audio.fireDistance < 6)
+    } else {
+      const bars = scene.getObjectByName('wind-marimba-bars')
+      assert.equal(bars.children.length, 7)
+      const phrases = new Set()
+      for (let i = 0; i < 4; i++) {
+        const res = focus().use()
+        assert.equal(res.kind, 'toast')
+        assert.equal(res.sound.kind, 'marimba')
+        phrases.add(res.text)
+      }
+      assert.equal(phrases.size, 4)
+      const before = bars.children.map((b) => b.rotation.x)
+      inst.update(0.3, 0.5, camera.position)
+      assert.ok(bars.children.some((b, i) => Math.abs(b.rotation.x - before[i]) > 1e-4))
+    }
+
+    inst.dispose()
+    assert.equal(scene.children.length, 0)
+  }
+})
+
 test('雪夜小站：轮组按行程滚动，停稳时速度归零，离站再加速', async () => {
   const { createNightTrain } = await server.ssrLoadModule('/src/scenes/station/train.ts')
   const scene = new Scene()

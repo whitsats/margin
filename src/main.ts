@@ -422,9 +422,21 @@ function start() {
       use()
       return
     }
-    if (code === 'KeyR' && player.reading && !photo && !motion?.active) {
-      openPage(player.reading.read())
-      return
+    if (code === 'KeyR' && !photo && !motion?.active) {
+      if (player.reading) {
+        openPage(player.reading.read())
+        return
+      }
+      if (player.extra) {
+        const a = player.extra.use()
+        if (a.kind === 'note') openPage(a.text)
+        else if (a.kind === 'toast') {
+          if (a.sound) audio.play(a.sound)
+          announce(a.text)
+          movingShadowsUntil = clock + 0.85
+        }
+        return
+      }
     }
     if (code === 'KeyT') {
       announce(activeScene.cycleWeather())
@@ -576,7 +588,7 @@ function start() {
       }
       if (photo) film.setFov(camera.getEffectiveFOV())
       else if (player.mode === 'walk') prompt(target()?.label)
-      else prompt(player.exitLabel, motion?.active ? undefined : player.reading?.label)
+      else prompt(player.exitLabel, motion?.active ? undefined : (player.reading?.label ?? player.extra?.label))
     }
     // At long range the regular 4.5 cm near plane loses the depth separation
     // between small details such as the binocular rims and their lenses.

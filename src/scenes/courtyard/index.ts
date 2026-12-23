@@ -16,7 +16,8 @@ import {
 } from './pavilion'
 import { createPondAndLeaves } from './pond'
 import { buildMill, wheelPoint } from './wheel'
-import { bambooWalk } from '../walks'
+import { buildSwing, swingPoint } from './swing'
+import { bambooWalk, westWalk } from '../walks'
 import {
   floor,
   ground,
@@ -86,6 +87,8 @@ function* buildCourtyardScene(scene: T.Scene): Generator<void, SceneInstance & {
   const interactions = new InteractionList()
   yield
   const updateMill = buildMill(scene, colliders, interactions)
+  yield
+  const updateSwing = buildSwing(scene, colliders, interactions)
   for (const [x, z] of arch.pillars) interactions.pillar(x, z, 4.28, 7.58, 0.155)
   for (const [x, z] of arch.lanternPositions) {
     interactions.add({
@@ -194,14 +197,15 @@ function* buildCourtyardScene(scene: T.Scene): Generator<void, SceneInstance & {
       flora.update(clock, eye)
       const splash = pond.update(dt, clock, eye)
       const millDistance = updateMill(dt, clock, eye)
+      const swingState = updateSwing(dt, clock, night, lanternsLit, eye)
       arch.update(dt, clock, night, lanternsLit)
       return {
         night,
         dynamicShadows: millDistance < 28,
-        event: splash ? { kind: 'water' } : undefined,
+        event: splash ? { kind: 'water' } : swingState.clack ? { kind: 'clack' } : undefined,
         audio: {
           ...silentAudioFrame(night),
-          waterDistance: Math.min(millDistance, Math.max(0, eye.distanceTo(pondCenter) - 5.5)),
+          waterDistance: Math.min(millDistance, swingState.waterDistance, Math.max(0, eye.distanceTo(pondCenter) - 5.5)),
           chimeDistance: eye.distanceTo(chimeTarget),
           windStrength: 0.35,
         },
@@ -223,6 +227,7 @@ export const courtyardScene: SceneDescriptor = {
     { name: '听风亭', x: 2.2, z: -9.8, lookAt: windChimePos },
     { name: '风笺架', x: -10.6, z: -32.4, lookAt: windNotesPos },
     { name: '竹水车', ...bambooWalk.end, lookAt: wheelPoint },
+    { name: '枫下秋千', ...westWalk.end, lookAt: swingPoint },
   ],
   returnLabel: '回到山门',
   themeColor: '#9c5a44',

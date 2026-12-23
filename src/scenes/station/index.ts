@@ -23,7 +23,8 @@ import { createNightTrain, createSnowfall } from './train'
 import { buildSnowman, snowmanPos } from './snowman'
 import { buildStarlight, starPos } from './starlight'
 import { buildPost, letterbox } from './post'
-import { mailWalk } from '../walks'
+import { buildRoast, brazierPoint } from './roast'
+import { eastWalk, mailWalk } from '../walks'
 
 export { pathX, floor, stovePos, radioPos, notebookPos, doorHinge }
 export { snowmanPos } from './snowman'
@@ -97,6 +98,8 @@ function* buildStationScene(scene: T.Scene): Generator<void, SceneInstance & {
   const updateSnowman = buildSnowman(scene, colliders, interactions)
   const updateStarlight = buildStarlight(scene, sky, colliders, interactions)
   const updatePost = buildPost(scene, colliders, interactions)
+  yield
+  const updateRoast = buildRoast(scene, colliders, interactions)
 
   interactions.add(
     {
@@ -199,6 +202,7 @@ function* buildStationScene(scene: T.Scene): Generator<void, SceneInstance & {
       const night = sky.update(dt, clock, eye)
       updateSnowman(dt, night)
       updatePost(night)
+      const roastDistance = updateRoast(dt, clock, night, eye)
       updateStarlight(dt, clock, eye, night)
       arch.door.rotation.y += (doorAngle - arch.door.rotation.y) * (1 - Math.exp(-8 * dt))
       doorTarget.x = doorHinge[0] + 0.7 * Math.sin(arch.door.rotation.y)
@@ -213,8 +217,8 @@ function* buildStationScene(scene: T.Scene): Generator<void, SceneInstance & {
         event: trainState.justArrived ? { kind: 'whistle' } : undefined,
         audio: {
           ...silentAudioFrame(night),
-          fireDistance: eye.distanceTo(stoveTarget),
-          fireLit: stoveLit,
+          fireDistance: Math.min(stoveLit ? eye.distanceTo(stoveTarget) : 999, roastDistance),
+          fireLit: stoveLit || roastDistance < 12,
           radioDistance: eye.distanceTo(radioTarget),
           radioChannel: channel,
           trainProximity: trainState.proximity,
@@ -240,6 +244,7 @@ export const stationScene: SceneDescriptor = {
     { name: '长椅旁', x: 0.4, z: 2.6, lookAt: [-1.35, 3.57, 2.6] },
     { name: '北站台', x: 0, z: -18.8, lookAt: starPos },
     { name: '林间邮筒', ...mailWalk.end, lookAt: letterbox },
+    { name: '东坡暖亭', ...eastWalk.end, lookAt: brazierPoint },
   ],
   returnLabel: '回到雪道',
   themeColor: '#253956',
