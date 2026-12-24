@@ -836,20 +836,15 @@ test('四景的岔路可双向通行，停靠点对准可用设施，卸载不�
   }
 })
 
-test('四景新增的悠闲岔路、指路牌与慢互动均可通行、触发并完整释放', async () => {
+test('四景新增的悠闲岔路与慢互动均可通行、触发并完整释放', async () => {
   const { hammockWalk, eastWalk, westWalk, westRidgeWalk } = await server.ssrLoadModule('/src/scenes/walks.ts')
   const { shishiPoint } = await server.ssrLoadModule('/src/scenes/courtyard/swing.ts')
   const walks = { island: hammockWalk, station: eastWalk, courtyard: westWalk, highland: westRidgeWalk }
-  const signNames = {
-    island: 'island-signpost',
-    station: 'station-signpost',
-    courtyard: 'courtyard-signpost',
-    highland: 'highland-signpost',
-  }
   const scene = new Scene()
   for (const desc of scenes) {
     const inst = desc.create(scene)
-    assert.ok(scene.getObjectByName(signNames[desc.id]), 'missing signpost in ' + desc.id)
+    assert.equal(scene.getObjectByName(`${desc.id}-signpost`), undefined, 'no standing signpost in ' + desc.id)
+    assert.equal(scene.getObjectByName('trail-signpost'), undefined, 'no standing trail signpost in ' + desc.id)
     const path = walks[desc.id]
     for (const offset of [-0.38, 0, 0.38]) {
       let previous
@@ -881,7 +876,7 @@ test('四景新增的悠闲岔路、指路牌与慢互动均可通行、触发�
       assert.ok(camera.position.distanceTo(startEye) > 0.02, desc.id + ' should sway gently')
       walker.stand()
       if (desc.id === 'courtyard') {
-        const nearShishi = new Vector3(-17.8, inst.terrain.floor(-17.8, -5.8) + eyeHeight.standing, -5.8)
+        const nearShishi = new Vector3(-16.2, inst.terrain.floor(-16.2, -7.8) + eyeHeight.standing, -7.8)
         const shishi = inst.target(nearShishi, new Vector3(...shishiPoint).sub(nearShishi).normalize())
         assert.ok(shishi)
         const knock = shishi.use()

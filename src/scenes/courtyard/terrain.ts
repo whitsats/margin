@@ -429,11 +429,11 @@ export function* makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
     if (z > 3.5 && z < 38 && Math.abs(x - pathX(z)) < 5.0) continue
     if (z < -16 && z > -55 && Math.abs(x - upperTrailX(z)) < 5.0) continue
     if (Math.hypot(x - upperTrailX(-50), z + 50) < 8.5) continue
-    // Keep the west maple swing glade and its sightline to the bridge clear without reseeding the forest.
+    // Keep the NW maple swing terrace, bamboo spring, and sightline toward the pavilion clear without reseeding.
     if (
-      Math.hypot(x + 20.2, z + 4.4) < 6.4 ||
-      Math.hypot(x + 18.2, z + 7.5) < 4.6 ||
-      (x > -21.5 && x < -13.5 && z > -8.0 && z < -1.8)
+      Math.hypot(x + 19.5, z + 16.2) < 6.8 ||
+      Math.hypot(x + 18.2, z + 7.8) < 4.5 ||
+      westWalk.near(x, z, 2.4)
     )
       x -= 8.5
     const y = ground(x, z)
@@ -495,8 +495,8 @@ export function* makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
     const b = cluster(x, z)
     const isShrub = rand() < 0.74
     const skipSwing =
-      Math.hypot(x + 20.2, z + 4.4) < 4.2 ||
-      Math.hypot(x + 18.2, z + 7.5) < 2.8 ||
+      Math.hypot(x + 19.5, z + 16.2) < 4.6 ||
+      Math.hypot(x + 18.2, z + 7.8) < 2.8 ||
       westWalk.near(x, z, 1.35)
     if (!skipSwing) {
       shadeFoot(g, x, z, 0.8 + s)
@@ -599,8 +599,8 @@ export function* makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
         if (
           bambooWalk.near(x, z, 0.68) ||
           westWalk.near(x, z, 0.68) ||
-          Math.hypot(x + 20.2, z + 4.4) < 2.6 ||
-          Math.hypot(x + 18.2, z + 7.5) < 1.8
+          Math.hypot(x + 19.5, z + 16.2) < 2.8 ||
+          Math.hypot(x + 18.2, z + 7.8) < 1.8
         )
           continue
         mesh.setMatrixAt(count, dummy.matrix)
@@ -633,8 +633,8 @@ export function* makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
       bambooWalk.near(x, z, 0.7) ||
       westWalk.near(x, z, 0.7) ||
       Math.hypot(x - 22.85, z + 3.65) < 1.65 ||
-      Math.hypot(x + 20.2, z + 4.4) < 2.6 ||
-      Math.hypot(x + 18.2, z + 7.5) < 1.8
+      Math.hypot(x + 19.5, z + 16.2) < 2.8 ||
+      Math.hypot(x + 18.2, z + 7.8) < 1.8
     )
       continue
     dummy.updateMatrix()

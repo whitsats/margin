@@ -352,7 +352,7 @@ export function* makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, ban
       continue
     if (x > 1.5 && x < 12.5 && z > -9 && z < 2) continue
     if (Math.abs(x) < 12 && z < -20) continue
-    if (Math.hypot(x + 25.4, z + 19.0) < 5.5 || westRidgeWalk.near(x, z, 2.8)) {
+    if (Math.hypot(x + 10.2, z + 10.0) < 5.5 || westRidgeWalk.near(x, z, 2.8)) {
       z += 13.0
       y = ground(x, z)
     }
@@ -384,10 +384,9 @@ export function* makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, ban
     const b = cluster(x, z)
     const isShrub = rand() < 0.56
     const skipMarimba =
-      Math.hypot(x + 25.4, z + 19.0) < 3.8 ||
+      Math.hypot(x + 10.2, z + 10.0) < 4.4 ||
       westRidgeWalk.near(x, z, 1.45) ||
-      Math.hypot(x + 12.9, z + 14.2) < 2.4 ||
-      Math.hypot(x + 19.2, z + 10.3) < 1.8
+      Math.hypot(x + 16.3, z + 5.2) < 2.6
     if (!skipMarimba) shadeFoot(g, x, z, 0.8 + s)
     for (let j = 0; j < 3; j++) {
       const a = s * (0.48 + j * 0.24)
@@ -489,7 +488,7 @@ export function* makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, ban
         const length = fine ? 0.1 + 0.1 * rand() + 0.09 * patch : 0.24 + 0.18 * rand() + 0.13 * patch
         let h = length * (0.33 + 0.67 * verge) * (1 - 0.13 * nearPicnic)
         if (pinwheelWalk.near(x, z, 0.78) || westRidgeWalk.near(x, z, 0.78)) h *= 0.36
-        if (Math.hypot(x + 25.4, z + 19.0) < 2.2) h *= 0.25
+        if (Math.hypot(x + 10.2, z + 10.0) < 2.4) h *= 0.25
         for (const pad of pads) h *= mix(0.105, 1, smooth(1.02, 1.52, Math.hypot(x - pad.x, z - pad.z)))
         dummy.position.set(x, y - 0.008, z)
         dummy.quaternion.setFromUnitVectors(up, slopeNormal.set(-dx, 1, -dz).normalize())
@@ -561,7 +560,7 @@ export function* makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, ban
     dummy.scale.setScalar(0.42 + rand() * 0.42)
     dummy.updateMatrix()
     const shade = flowerPalette[Math.floor(rand() * flowerPalette.length)]
-    if (westRidgeWalk.near(x, z, 0.78) || Math.hypot(x + 25.4, z + 19.0) < 2.3) continue
+    if (westRidgeWalk.near(x, z, 0.78) || Math.hypot(x + 10.2, z + 10.0) < 2.4) continue
     flowerMesh.setMatrixAt(fCount, dummy.matrix)
     flowerMesh.setColorAt(fCount++, col.set(shade))
   }
