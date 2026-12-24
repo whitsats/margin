@@ -1350,3 +1350,66 @@ test('海鸥和山鹰：五分钟内盘旋时留足翼展，望远镜跟随领�
     }
   }
 })
+
+test('沿途细微景物交互（苔石水洼、蒲公英、漂流瓶）均可到达、触发、动画并完整释放', async () => {
+  const { puddlePoint } = await server.ssrLoadModule('/src/scenes/courtyard/puddle.ts')
+  const { dandelionSpots } = await server.ssrLoadModule('/src/scenes/highland/dandelions.ts')
+  const { bottlePoint } = await server.ssrLoadModule('/src/scenes/island/bottle.ts')
+
+  const checks = [
+    {
+      id: 'courtyard',
+      object: 'courtyard-rain-basin',
+      removed: ['courtyard-ginger-cat', 'courtyard-sparrows'],
+      stand: [-4.9, -24.8],
+      target: puddlePoint,
+      expectKind: 'toast',
+      expectSound: 'water',
+    },
+    {
+      id: 'highland',
+      object: 'highland-dandelions',
+      removed: ['highland-sheep-flock'],
+      stand: [dandelionSpots[0][0] + 1.4, dandelionSpots[0][1] + 0.6],
+      target: [dandelionSpots[0][0], 27.4, dandelionSpots[0][1]],
+      expectKind: 'toast',
+      expectSound: 'rustle',
+    },
+    {
+      id: 'island',
+      object: 'island-drift-bottle',
+      removed: ['island-perched-gulls'],
+      stand: [7.2, 34.4],
+      target: bottlePoint,
+      expectKind: 'note',
+    },
+    {
+      id: 'station',
+      removed: ['station-snow-hares'],
+    },
+  ]
+
+  const scene = new Scene()
+  for (const cfg of checks) {
+    const desc = scenes.find((s) => s.id === cfg.id)
+    const inst = desc.create(scene)
+    for (const gone of cfg.removed) {
+      assert.equal(scene.getObjectByName(gone), undefined, 'close-range wildlife should be removed: ' + gone)
+    }
+    if (cfg.object) {
+      assert.ok(scene.getObjectByName(cfg.object), 'missing micro-interaction ' + cfg.object)
+      assert.ok(inst.terrain.canWalk(cfg.stand[0], cfg.stand[1]), 'cannot stand near ' + cfg.object)
+      const res = interactAt(inst, cfg.stand[0], cfg.stand[1], cfg.target)
+      assert.equal(res.kind, cfg.expectKind)
+      if (cfg.expectSound) assert.equal(res.sound?.kind, cfg.expectSound)
+      const eye = new Vector3(
+        cfg.stand[0],
+        inst.terrain.floor(cfg.stand[0], cfg.stand[1]) + eyeHeight.standing,
+        cfg.stand[1],
+      )
+      for (let i = 0; i < 15; i++) inst.update(0.1, i * 0.1, eye)
+    }
+    inst.dispose()
+    assert.equal(scene.children.length, 0, 'micro-interaction resources leaked in ' + cfg.id)
+  }
+})

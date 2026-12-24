@@ -11,6 +11,7 @@ import { createCloudSeaAndPeaks } from './clouds'
 import { buildPicnic, kiteTarget } from './picnic'
 import { buildPinwheels, pinwheelPoint } from './pinwheels'
 import { buildMarimba, marimbaPoint } from './marimba'
+import { buildHighlandDandelions } from './dandelions'
 import { pinwheelWalk, westRidgeWalk } from '../walks'
 import { balloonFlight } from './balloons'
 import {
@@ -91,6 +92,7 @@ function* buildHighlandScene(scene: T.Scene): Generator<void, SceneInstance & {
   const spin = buildPinwheels(scene, colliders, interactions)
   yield
   const playMarimba = buildMarimba(scene, colliders, interactions)
+  const updateDandelions = buildHighlandDandelions(scene, interactions)
   yield
   const eagles = flights(scene, false)
   yield
@@ -233,6 +235,7 @@ function* buildHighlandScene(scene: T.Scene): Generator<void, SceneInstance & {
       animatePicnic(dt, clock)
       spin(dt, clock)
       playMarimba(dt, clock)
+      updateDandelions(dt, clock)
       balloons.update(clock, night)
       eagles.update(clock)
       arch.update(dt, clock, night, beaconLit)

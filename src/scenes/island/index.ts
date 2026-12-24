@@ -14,6 +14,7 @@ import { plant } from './vegetation'
 import { islandAtmosphere } from './weather'
 import { buildEasel, canvasPoint } from './easel'
 import { buildHammock, hammockPoint } from './hammock'
+import { buildIslandDriftBottle } from './bottle'
 import { easelWalk, hammockWalk } from '../walks'
 
 export { Facilities } from './facilities'
@@ -50,6 +51,7 @@ function* buildIslandScene(scene: T.Scene): Generator<void, SceneInstance & {
   const flutter = buildEasel(scene, obstacles, items.interactions)
   yield
   const swayHammock = buildHammock(scene, obstacles, items.interactions)
+  const updateBottle = buildIslandDriftBottle(scene, items.interactions)
 
   const worldBlocked = (x: number, z: number) => {
     for (const [cx, cz, r] of obstacles) if ((x - cx) ** 2 + (z - cz) ** 2 < r * r) return true
@@ -104,6 +106,7 @@ function* buildIslandScene(scene: T.Scene): Generator<void, SceneInstance & {
       coast.update(clock)
       flutter(clock)
       swayHammock(dt, clock, night)
+      updateBottle(dt, clock)
       const springDistance = cascade(clock, night, eye)
       items.update(dt, clock, night)
       const splash = trip(clock, night)

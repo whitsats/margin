@@ -17,6 +17,7 @@ import {
 import { createPondAndLeaves } from './pond'
 import { buildMill, wheelPoint } from './wheel'
 import { buildSwing, swingPoint } from './swing'
+import { buildCourtyardPuddle } from './puddle'
 import { bambooWalk, westWalk } from '../walks'
 import {
   floor,
@@ -89,6 +90,7 @@ function* buildCourtyardScene(scene: T.Scene): Generator<void, SceneInstance & {
   const updateMill = buildMill(scene, colliders, interactions)
   yield
   const updateSwing = buildSwing(scene, colliders, interactions)
+  const updatePuddle = buildCourtyardPuddle(scene, interactions)
   for (const [x, z] of arch.pillars) interactions.pillar(x, z, 4.28, 7.58, 0.155)
   for (const [x, z] of arch.lanternPositions) {
     interactions.add({
@@ -198,6 +200,7 @@ function* buildCourtyardScene(scene: T.Scene): Generator<void, SceneInstance & {
       const splash = pond.update(dt, clock, eye)
       const millDistance = updateMill(dt, clock, eye)
       const swingState = updateSwing(dt, clock, night, lanternsLit, eye)
+      updatePuddle(dt, clock)
       arch.update(dt, clock, night, lanternsLit)
       return {
         night,

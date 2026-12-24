@@ -497,21 +497,23 @@ export function* buildHighlandStructures(scene: T.Scene, colliders: ColliderSet)
       m.box(plaster, [0, 0.52, 0], [len, 1.04, 0.16])
       m.box(plaster, [0, 2.48, 0], [len, 0.84, 0.16])
       for (const s of [-1, 1]) {
-        m.box(plaster, [s * (len * 0.25 + 0.44), 1.56, 0], [len * 0.5 - 0.88, 1.12, 0.16])
+        // Keep side plaster strictly between sill (1.04) and header (2.06) to prevent coplanar wall z-fighting.
+        m.box(plaster, [s * (len * 0.25 + 0.44), 1.55, 0], [len * 0.5 - 0.88, 1.02, 0.16])
       }
       for (let p = 0; p < 3; p++) {
         m.box(p % 2 ? 0x76503a : 0x694531, [0, 0.16 + p * 0.24, 0], [len + 0.05, 0.21, 0.21])
       }
       curtains(m, 0xd8c798)
-      // Framed window + teal wooden shutters + muntins.
-      m.box(timber, [0, 1.04, 0.04], [1.94, 0.1, 0.26])
-      m.box(timber, [0, 2.1, 0.03], [1.94, 0.1, 0.22])
+      // Framed window trim extends proud of interior plaster (-0.08) and jambs butt strictly between sill (1.09)
+      // and header (2.05) with staggered depths so zero faces share a coplanar plane inside the cabin.
+      m.box(timber, [0, 1.04, 0.04], [1.94, 0.1, 0.27])
+      m.box(timber, [0, 2.1, 0.03], [1.94, 0.1, 0.25])
       for (const sx of [-0.9, 0.9]) {
-        m.box(timber, [sx, 1.56, 0.02], [0.1, 1.12, 0.2])
-        m.box(0x3f7572, [sx * 1.32, 1.56, 0.1], [0.46, 1.06, 0.05])
+        m.box(timber, [sx, 1.57, 0.02], [0.1, 0.96, 0.22])
+        m.box(0x3f7572, [sx * 1.32, 1.56, 0.11], [0.46, 1.06, 0.05])
       }
-      m.box(pine, [0, 1.56, 0.01], [1.74, 0.045, 0.12])
-      m.box(pine, [0, 1.56, 0.01], [0.045, 1.06, 0.12])
+      m.box(pine, [0, 1.56, 0.01], [1.74, 0.045, 0.112])
+      m.box(pine, [0, 1.57, 0.01], [0.045, 0.97, 0.12])
     }
     // East, North & South walls with shuttered windows!
     m.at([2.65, 0, 0], Math.PI * 0.5, () => buildWindowBay(5.3))

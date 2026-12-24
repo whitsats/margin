@@ -18,6 +18,11 @@ export function cloth(
   g.computeVertexNormals()
   m.fabric(g, tint)
   if (reverse) {
+    // Separate back-facing sheet slightly along vertex normal to prevent coplanar depth fighting.
+    const n = g.getAttribute('normal')
+    for (let i = 0; i < p.count; i++) {
+      p.setXYZ(i, p.getX(i) - n.getX(i) * 0.0038, p.getY(i) - n.getY(i) * 0.0038, p.getZ(i) - n.getZ(i) * 0.0038)
+    }
     const index = g.getIndex()!
     for (let j = 0; j < index.count; j += 3) {
       const k = index.getX(j)
@@ -70,7 +75,7 @@ export function curtains(m: Model, shade: number) {
         1,
         (u, s) => {
           const [x, y, z] = point(u, v + 0.008 * s)
-          return [x, y, z - 0.002]
+          return [x, y, z - 0.008]
         },
         true,
       )

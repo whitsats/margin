@@ -29,7 +29,7 @@ export function* seascape(scene: T.Scene, leaves: T.Material, stone: T.MeshLambe
     [-34, -74, 1.23],
     [-88, -61, 0.66],
     [-78, 19, 0.84],
-    [-20, 108, 1],
+    [-35, 76, 1],
     [91, -81, 0.7],
   ].map(([x, z, s], i) => {
     const b = new Model(true)
