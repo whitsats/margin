@@ -122,7 +122,7 @@ export function buildPost(scene: T.Scene, colliders: ColliderSet, interactions: 
     range: 3,
     radius: 0.51,
     label: () => '读一封来信',
-    use: () => ({ kind: 'note', text: letters[next++ % letters.length] }),
+    use: () => ({ kind: 'note', stamp: 'letter', text: letters[next++ % letters.length] }),
   })
   return (night: number) => {
     glow.material.opacity = 0.1 + 0.63 * night

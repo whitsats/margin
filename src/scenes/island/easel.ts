@@ -124,7 +124,7 @@ export function buildEasel(scene: T.Scene, blocks: Obstacle[], interactions: Int
     use: () => {
       page = (page + 1) % paintings.length
       showPage()
-      return { kind: 'toast', text: '《' + titles[page] + '》', sound: { kind: 'rustle' } }
+      return { kind: 'toast', stamp: 'easel', text: '《' + titles[page] + '》', sound: { kind: 'rustle' } }
     },
   })
   return flutter

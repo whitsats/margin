@@ -1,0 +1,343 @@
+/* A two-page field journal. The crease folds away on narrow screens. */
+#journal {
+  --jade: #28675d;
+  --pencil: #566964;
+  --rule: #64796b40;
+  background: #102927a8;
+  backdrop-filter: blur(10px);
+  z-index: 20;
+  color: #263e3b;
+  overflow: auto;
+  touch-action: pan-y;
+  padding: max(18px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right), env(safe-area-inset-left))
+    max(26px, env(safe-area-inset-bottom));
+  place-items: safe center;
+}
+.notebook {
+  position: relative;
+  width: min(100%, 836px, max(720px, 120vh));
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: linear-gradient(90deg, #f8f5e9 44%, #eeeada 48%, #d3cebd 49.9%, #fcfbf0 50.3%, #f6f3e6 54%, #fcf9ee);
+  border-radius: 5px 10px 10px 5px;
+  box-shadow:
+    0 2px #d9d5c1,
+    0 4px #f7f1da,
+    0 6px #a79f87,
+    0 4px 0 8px #285651,
+    0 6px 0 9px #173e3c,
+    0 25px 65px #001f1e66;
+}
+#journal svg {
+  display: block;
+}
+#journal button:focus-visible {
+  outline-color: var(--jade);
+  outline-offset: 3px;
+}
+.chapters,
+.stamp-page {
+  display: flex;
+  flex-direction: column;
+  padding: clamp(20px, 5vh, 44px) 10%;
+}
+.chapters header,
+#close-journal {
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  color: var(--pencil);
+}
+.chapters header {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: min(2.2vh, 18px);
+  margin-bottom: min(1.6vh, 14px);
+}
+#journal-heading {
+  color: #294743;
+  font-size: clamp(22px, 3.8vh, 29px);
+  letter-spacing: 0.12em;
+  text-indent: 0;
+}
+#close-journal {
+  position: absolute;
+  top: 9px;
+  right: 12px;
+  gap: 8px;
+  padding: 12px;
+}
+#close-journal:hover {
+  color: var(--jade);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#chapters {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+}
+#chapters button {
+  position: relative;
+  display: grid;
+  grid-template-columns: min(49%, 19vh) auto;
+  gap: 9px 9%;
+  padding: min(1.1vh, 9px) 6%;
+  text-align: left;
+  align-content: center;
+  transition: background 0.2s;
+}
+#chapters button:hover,
+#imprints button:hover {
+  background: #7fa29321;
+}
+#chapters button[aria-pressed='true'] {
+  background: #dfe8d9;
+  color: var(--jade);
+}
+#chapters button[aria-pressed='true']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  height: 100%;
+  width: 3px;
+  background: var(--jade);
+}
+#chapters button > span:first-child {
+  grid-row: span 2;
+  align-self: center;
+}
+#chapters svg,
+#stamp-detail div > svg,
+#imprints button > svg {
+  width: 100%;
+}
+#chapters strong {
+  font: 500 clamp(16px, 2.7vh, 19px)/1.4 var(--serif);
+  letter-spacing: 0.12em;
+  align-self: end;
+}
+.chapter-marks {
+  display: flex;
+  gap: 7px;
+}
+.chapter-marks i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid #87998a;
+}
+.chapter-marks .inked {
+  background: var(--jade);
+  border-color: var(--jade);
+}
+#stamp-detail {
+  --print: min(55%, 26vh);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  padding: 24px 0 min(4vh, 32px);
+}
+.stamp-print,
+#imprints svg {
+  filter: drop-shadow(0 2px 2px #4a493c42);
+}
+.stamp-print {
+  width: var(--print);
+  transform: rotate(-6deg);
+}
+#stamp-detail time {
+  font: 600 12px/1.6 var(--sans);
+  font-variant-numeric: tabular-nums;
+  color: #9f4a32;
+  letter-spacing: 0.12em;
+  padding: 1px 10px;
+  border: 1px solid;
+  border-radius: 3px;
+  background: #fff9e9ed;
+  transform: translate(37%, -18%) rotate(5deg);
+}
+.blank-page {
+  /* Occupy the same height as an impression and its date when turning pages. */
+  width: calc(var(--print) * 1.6);
+  margin-block: calc(var(--print) * 0.1 + 8px);
+  padding: 7px;
+  box-shadow: 0 2px 6px #493f2c36;
+  background: #fffdf4;
+  transform: rotate(-4deg);
+}
+.blank-page::after {
+  content: '';
+  position: absolute;
+  top: -6%;
+  left: 35%;
+  width: 30%;
+  height: 14%;
+  background: #e2ce95a3;
+  transform: rotate(6deg);
+}
+#stamp-detail h3 {
+  margin: min(2.5vh, 22px) 0 min(1vh, 8px);
+  font: 500 clamp(21px, 3.5vh, 26px)/1.5 var(--serif);
+  letter-spacing: 0.16em;
+  text-indent: 0.16em;
+}
+#stamp-detail p {
+  margin: 0;
+  white-space: pre-line;
+  color: var(--pencil);
+  font: 500 16px/1.9 var(--serif);
+  letter-spacing: 0.06em;
+}
+#imprints {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4%;
+  padding-top: min(3vh, 24px);
+  border-top: 1px solid var(--rule);
+}
+#imprints > * {
+  aspect-ratio: 1;
+}
+#imprints span {
+  border: 1px dashed #84947d88;
+  background: radial-gradient(circle, #72847566 1.5px, transparent 2px);
+}
+#imprints button[aria-pressed='true'] {
+  position: relative;
+}
+#imprints button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  bottom: -8px;
+  left: 25%;
+  width: 50%;
+  height: 2px;
+  background: var(--jade);
+}
+#journal-warning {
+  grid-column: 1 / -1;
+  color: #9b422a;
+  margin: 0 15px 10px;
+  font-size: 12px;
+}
+@media (max-height: 540px) {
+  .chapters,
+  .stamp-page {
+    padding: 16px 7% 20px;
+  }
+  #close-journal {
+    top: 0;
+    right: 0;
+  }
+  #stamp-detail {
+    padding: 8px 0 12px;
+  }
+  #stamp-detail h3 {
+    font-size: 19px;
+    margin: 5px 0;
+  }
+  #stamp-detail p {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  #imprints {
+    width: min(100%, 70vh);
+    align-self: center;
+  }
+  #chapters button {
+    gap: 5px 8%;
+  }
+}
+@media (max-width: 640px) and (min-height: 501px), (max-width: 524px) {
+  .notebook {
+    width: min(100%, 415px);
+    grid-template-columns: 100%;
+    background: #faf7eb;
+  }
+  .chapters {
+    padding: 15px 4% 0;
+  }
+  .chapters header {
+    justify-content: start;
+    gap: 12px;
+    font-size: 11px;
+    margin-bottom: 9px;
+    padding-bottom: 10px;
+  }
+  #journal-heading {
+    font-size: 21px;
+  }
+  #close-journal {
+    top: 10px;
+    right: 1%;
+    gap: 4px;
+  }
+  #chapters {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  #chapters button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 4% 10px;
+  }
+  #chapters button[aria-pressed='true']::before {
+    bottom: 0;
+    height: 2px;
+    width: 100%;
+  }
+  #chapters button > span:first-child {
+    width: 100%;
+  }
+  #chapters strong {
+    align-self: center;
+    font-size: 13px;
+    letter-spacing: 0.04em;
+  }
+  .chapter-marks {
+    gap: 4px;
+  }
+  .chapter-marks i {
+    width: 5px;
+    height: 5px;
+  }
+  .stamp-page {
+    padding: 0 6% 25px;
+  }
+  #stamp-detail {
+    --print: min(55%, 23vh);
+    padding: min(4vh, 40px) 0 min(3vh, 26px);
+  }
+  #stamp-detail p {
+    font-size: 15px;
+  }
+  #imprints {
+    gap: 3%;
+  }
+}
+@media (max-width: 640px) and (max-height: 639px) {
+  #stamp-detail {
+    padding-block: 14px;
+  }
+  #stamp-detail p {
+    font-size: 14px;
+    line-height: 1.6;
+  }
+}
+@media (min-width: 525px) and (max-height: 369px) {
+  .chapters,
+  .stamp-page {
+    padding-block: 10px 16px;
+  }
+  #stamp-detail {
+    --print: 22vh;
+    padding-block: 4px;
+  }
+  #chapters button {
+    padding-block: 1px;
+  }
+}

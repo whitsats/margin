@@ -9,6 +9,7 @@ import { ContactShadows, offsetPoint } from '../../core/shade'
 import { random } from '../../core/shapes'
 import { westWalk } from '../walks'
 import { lanternRoof } from './lantern'
+import { buildMapleLeafGeo } from './maple'
 import { ground } from './terrain'
 import { cedar, darkWood, GardenModel, stone, stoneLight, straw, vermilion } from './timber'
 
@@ -32,40 +33,6 @@ const swingLines = [
   '绳索微晃，池塘和桥影慢慢起伏',
   '松开脚步，让山里的秋风推一把',
 ]
-
-/** Sculpted 5-lobed folded autumn maple leaf geometry for drifting swing petals. */
-function buildMapleLeafGeo() {
-  const pos: number[] = []
-  const idx: number[] = []
-  const center: Point = [0, 0.008, 0]
-  pos.push(...center)
-  // Alternating lobe tips and sinuses around the palmate star silhouette.
-  const pts: [number, number, number][] = [
-    [0, 0, -0.04], // base
-    [-0.032, 0.006, -0.025],
-    [-0.072, 0.015, -0.022], // lower-left lobe
-    [-0.042, 0.009, 0.004],
-    [-0.082, 0.02, 0.044], // mid-left lobe
-    [-0.026, 0.01, 0.038],
-    [0, 0.024, 0.095], // main center lobe
-    [0.026, 0.01, 0.038],
-    [0.082, 0.02, 0.044], // mid-right lobe
-    [0.042, 0.009, 0.004],
-    [0.072, 0.015, -0.022], // lower-right lobe
-    [0.032, 0.006, -0.025],
-  ]
-  for (const p of pts) pos.push(...p)
-  for (let i = 0; i < pts.length; i++) {
-    const a = 1 + i
-    const b = 1 + ((i + 1) % pts.length)
-    idx.push(0, a, b)
-  }
-  const g = new T.BufferGeometry()
-  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
-  g.setIndex(idx)
-  g.computeVertexNormals()
-  return g
-}
 
 function addStoneLantern(
   m: GardenModel,
@@ -334,7 +301,7 @@ export function buildSwing(scene: T.Scene, colliders: ColliderSet, interactions:
 
   // Sculpted 5-lobed maple leaves that flutter down when the visitor sits or pushes the swing.
   const petalGeo = buildMapleLeafGeo()
-  const petalMat = new T.MeshLambertMaterial({ color: 0xffffff, side: T.DoubleSide })
+  const petalMat = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
   const petals = new T.InstancedMesh(petalGeo, petalMat, 18)
   petals.name = 'swing-petals'
   petals.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -606,6 +573,7 @@ export function buildSwing(scene: T.Scene, colliders: ColliderSet, interactions:
                 releasePetals()
                 return {
                   kind: 'toast',
+                  stamp: 'swing',
                   text: swingLines[line++ % swingLines.length],
                   sound: { kind: 'rustle' },
                 }

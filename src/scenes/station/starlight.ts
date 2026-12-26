@@ -180,6 +180,7 @@ export function buildStarlight(
         on = !on
         return {
           kind: 'toast',
+          stamp: on ? 'star' : undefined,
           text: on
             ? sky.nightUniform.value > 0.55
               ? '抬头看，北边的极光更亮了'

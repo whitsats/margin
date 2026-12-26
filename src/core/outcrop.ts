@@ -84,14 +84,20 @@ export function stoneMaterial() {
         '#include <color_fragment>',
         `
       #include <color_fragment>
-      vec2 uvStone = cRock.xz + vec2(.76,-1.18)*cRock.y;
-      float bank=texture2D(map,(uvStone*1.6+7.)/256.).r;
-      float chip=texture2D(map,(uvStone*7.1+bank)/256.).r;
-      float dust=texture2D(map,uvStone*.126).r;
-      float broken = .51*bank+.31*chip+.18*dust;
-      float level=cRock.y+.19*cRock.x-.08*cRock.z + .34*broken;
-      float strata=sin(5.3*level)*.048+sin(12.8*level)*.022;
-      diffuseColor.rgb*=.76+.47*broken+strata;
+      // Crossing the grain on two planes keeps the sea arch and steep
+      // offshore faces from stretching into diagonal streaks.
+      float level=cRock.y+.14*cRock.x-.068*cRock.z;
+      vec2 bed=vec2(.81*cRock.x+.53*cRock.z,level);
+      vec2 joint=vec2(.73*cRock.z-.66*cRock.x+.22*cRock.y,level*.68-.33*cRock.z);
+      float bank=texture2D(map,bed*vec2(.004,.009)).r;
+      float chip=texture2D(map,joint*.022+bank*.024).r;
+      float dust=texture2D(map,bed*.116+chip*.04).r;
+      float fault=texture2D(map,vec2(joint.x*.014,level*.0028)+.002*bank).r;
+      float broken=.32*bank+.3*chip+.18*dust+.2*fault;
+      float ledge=level+.27*bank+.12*chip+.18*sin(joint.x*.42);
+      float strata=.074*sin(2.8*ledge)+.027*sin(9.2*ledge+.8*bank);
+      float fissure=(1.-smoothstep(.025,.13,abs(fault-.44)))*smoothstep(.33,.77,bank);
+      diffuseColor.rgb*=.58+.87*broken+strata-.17*fissure*(1.-max(shelf,0.));
       float moss=smoothstep(.55,.87,broken+.17*shelf)*smoothstep(.35,.9,shelf)*smoothstep(.66,2.,cRock.y);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.17,.24,.062),moss*.58);
       float wet = 1.-smoothstep(.17,.51,cRock.y+.22*broken);

@@ -188,6 +188,7 @@ export function addSeaTrip(scene: T.Scene, actions: InteractionList, wake: T.Vec
         position(clock)
         return {
           kind: 'sit',
+          stamp: 'boat',
           eye: group.position.clone(),
           yaw: heading,
           pitch: 0.04,
@@ -219,6 +220,7 @@ export function addSeaTrip(scene: T.Scene, actions: InteractionList, wake: T.Vec
       label: () => '登上灯塔看海',
       use: () => ({
         kind: 'sit',
+        stamp: 'beacon',
         eye: new T.Vector3(8.44, 37.86, -37.56),
         yaw: 2.47,
         pitch: -0.42,

@@ -778,6 +778,7 @@ export function buildRoast(scene: T.Scene, colliders: ColliderSet, interactions:
       stoke = 1
       return {
         kind: 'toast',
+        stamp: 'roast',
         text: roastLines[line++ % roastLines.length],
         sound: { kind: 'sizzle' },
       }

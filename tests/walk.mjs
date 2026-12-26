@@ -17,6 +17,7 @@ const { eyeHeight } = await server.ssrLoadModule('/src/core/scene.ts')
 const { ViewMotion } = await server.ssrLoadModule('/src/player/viewMotion.ts')
 const { timestamp } = await server.ssrLoadModule('/src/camera/roll.ts')
 const { fitViewport, scopeLens } = await server.ssrLoadModule('/src/camera/framing.ts')
+const { bindStick } = await server.ssrLoadModule('/src/ui/stick.ts')
 
 const scene = new Scene()
 const island = createIslandScene(scene)
@@ -41,6 +42,85 @@ test('手机横屏收窄两侧视野，地址栏伸缩和旋转不会拉伸画�
   }
   fitViewport(lens, 2560, 1080, false)
   assert.equal(lens.zoom, 1)
+})
+
+function touchWalk() {
+  const camera = new PerspectiveCamera()
+  const walker = new Walker(camera, island.terrain, () => {})
+  const nub = { offsetWidth: 48, style: {} }
+  const pad = {
+    querySelector: () => nub,
+    getBoundingClientRect: () => ({ left: 30, top: 200, width: 106, height: 106 }),
+    setPointerCapture() {},
+    classList: { toggle() {}, remove() {} },
+  }
+  const reset = bindStick(pad, walker, () => true)
+  function send(type, timeStamp, dx = 0, dy = 0, pointerId = 1) {
+    pad['on' + type]({ timeStamp, clientX: 83 + dx, clientY: 253 + dy, button: 0, pointerId })
+  }
+  return { camera, walker, send, reset }
+}
+
+test('手机摇杆：拇指落在摇杆头上不漂移，轻推慢走，拖出外圈保持普通步速', () => {
+  const { camera, walker, send } = touchWalk()
+  send('pointerdown', 0, 8, -3)
+  send('pointermove', 10, 10, -5)
+  walker.update(0.2, 0.2)
+  assert.equal(camera.position.z, 53)
+  send('pointermove', 20, 8, -20)
+  assert.ok(walker.moveY > 0 && walker.moveY < 1)
+  for (const distance of [48, 49, 53, 100, 250]) {
+    send('pointermove', 30 + distance, 8, -3 - distance)
+    assert.ok(Math.abs(walker.moveY - 1) < 1e-6)
+    assert.equal(walker.stickRunning, false)
+    assert.equal(walker.keys.size, 0)
+  }
+  for (let i = 0; i < 30; i++) walker.update(1 / 60, i / 60)
+  const start = camera.position.z
+  for (let i = 30; i < 90; i++) walker.update(1 / 60, i / 60)
+  assert.ok(Math.abs(start - camera.position.z - 2.05) < 0.001)
+  send('pointermove', 1600, 100, -100)
+  assert.ok(Math.abs(Math.hypot(walker.moveX, walker.moveY) - 1) < 1e-6)
+  send('pointerup', 1650)
+  assert.equal(Math.hypot(walker.moveX, walker.moveY), 0)
+})
+
+test('手机摇杆：只有双击后推住才轻跑，其他手指、松手和中断不会留下跑步状态', () => {
+  const { camera, walker, send, reset } = touchWalk()
+  send('pointerdown', 0)
+  send('pointerup', 70)
+  send('lostpointercapture', 71)
+  send('pointerdown', 160)
+  send('pointermove', 210, 0, -60)
+  send('pointerdown', 220, 42, 0, 2)
+  send('pointercancel', 230, 42, 0, 2)
+  assert.equal(walker.stickRunning, true)
+  assert.ok(Math.abs(walker.moveY - 1) < 1e-6)
+  assert.equal(walker.keys.size, 0)
+  for (let i = 0; i < 30; i++) walker.update(1 / 60, i / 60)
+  const start = camera.position.z
+  for (let i = 30; i < 60; i++) walker.update(1 / 60, i / 60)
+  assert.ok(Math.abs((start - camera.position.z) * 2 - 3.9) < 0.001)
+  send('pointerup', 1300)
+  assert.equal(walker.stickRunning, false)
+  send('pointerdown', 1350)
+  send('pointermove', 1400, 0, -64)
+  assert.equal(walker.stickRunning, false)
+  send('pointerup', 1420)
+  walker.keys.add('ShiftRight')
+  for (const end of ['pointercancel', 'lostpointercapture', 'pause']) {
+    send('pointerdown', 2000)
+    send('pointerup', 2040)
+    send('pointerdown', 2100)
+    send('pointermove', 2150, 0, -80)
+    assert.equal(walker.stickRunning, true)
+    if (end === 'pause') reset()
+    else send(end, 2200)
+    send('pointermove', 2300, 0, -80)
+    assert.equal(walker.stickRunning, false)
+    assert.equal(walker.moveY, 0)
+    assert.ok(walker.keys.has('ShiftRight'))
+  }
 })
 
 test('海岬灯塔：完整路线可从栈道走到望远镜旁', () => {
@@ -191,6 +271,7 @@ test('海岬灯塔：乘船穿过海蚀拱，转头后保持视角，随时能�
   const board = () => {
     const focus = island.target(camera.position, new Vector3(-41.02, 3.98, 48.72).sub(camera.position).normalize())
     const a = focus.use()
+    assert.equal(a.stamp, 'boat')
     assert.equal(a.kind, 'sit')
     walker.pose(a.kind, a.eye, a.yaw, a.pitch, a.rest)
     assert.equal(walker.exitLabel, '回到栈道')
@@ -289,6 +370,7 @@ test('落座与起身不会跳帧，跨越正负半圈时取短转角，移动�
 
 test('海岬灯塔：塔门可达，登塔后在外廊看海', () => {
   const a = use(10, -34.4, [10, 26.25, -36.1])
+  assert.equal(a.stamp, 'beacon')
   assert.equal(a.rest.exitLabel, '回到塔下')
   assert.ok(a.eye.y > 37 && a.pitch < 0)
 })

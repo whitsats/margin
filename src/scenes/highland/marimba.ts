@@ -580,6 +580,7 @@ export function buildMarimba(scene: T.Scene, colliders: ColliderSet, interaction
       })
       return {
         kind: 'toast',
+        stamp: 'marimba',
         text: marimbaLines[idx],
         sound: { kind: 'marimba', note: idx },
       }

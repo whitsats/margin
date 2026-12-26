@@ -355,7 +355,12 @@ export function* buildPicnic(scene: T.Scene, colliders: ColliderSet, interaction
       label: () => (aloft ? '慢慢收回纸鸢' : '放飞纸鸢'),
       use: () => {
         aloft = !aloft
-        return { kind: 'toast', text: aloft ? '风托住了纸鸢' : '把线绕回木轴上', sound: { kind: 'rustle' } }
+        return {
+          kind: 'toast',
+          stamp: aloft ? 'kite' : undefined,
+          text: aloft ? '风托住了纸鸢' : '把线绕回木轴上',
+          sound: { kind: 'rustle' },
+        }
       },
     },
     {

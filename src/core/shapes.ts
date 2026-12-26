@@ -126,21 +126,26 @@ export class Batch {
     color.set(c)
     for (let i = 0; i < 3; i++) this.colors.push(color.r, color.g, color.b)
   }
-  build(
-    parent: T.Object3D,
-    cast = true,
-    material: T.Material = new T.MeshLambertMaterial({ vertexColors: true, flatShading: !this.smoothNormals }),
-  ) {
+  /** Bake once, including for models that will be instanced. */
+  toGeometry() {
     const g = new T.BufferGeometry()
     g.setAttribute('position', new T.Float32BufferAttribute(this.positions, 3))
     g.setAttribute('color', new T.Float32BufferAttribute(this.colors, 3))
     if (this.smoothNormals) g.setAttribute('normal', new T.Float32BufferAttribute(this.normals, 3))
     else g.computeVertexNormals()
-    const mesh = new T.Mesh(g, material)
+    this.positions.length = this.colors.length = this.normals.length = 0
+    return g
+  }
+
+  build(
+    parent: T.Object3D,
+    cast = true,
+    material: T.Material = new T.MeshLambertMaterial({ vertexColors: true, flatShading: !this.smoothNormals }),
+  ) {
+    const mesh = new T.Mesh(this.toGeometry(), material)
     mesh.castShadow = cast
     mesh.receiveShadow = true
     parent.add(mesh)
-    this.positions.length = this.colors.length = this.normals.length = 0
     return mesh
   }
 }

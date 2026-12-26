@@ -1,4 +1,5 @@
 import type { Walker } from '../player'
+import { bindStick } from './stick'
 
 export function get<E extends HTMLElement = HTMLElement>(selector: string) {
   return document.querySelector<E>(selector)!
@@ -8,9 +9,14 @@ export function dismiss() {
   clearTimeout(timer)
   get('#toast').classList.remove('visible')
 }
-export function announce(message: string, duration = 2100) {
+export function announce(message: string, duration = 2100, receipt?: string) {
   const el = get('#toast')
   el.textContent = message
+  if (receipt) {
+    const line = document.createElement('small')
+    line.textContent = receipt
+    el.append(line)
+  }
   el.classList.add('visible')
   clearTimeout(timer)
   timer = window.setTimeout(dismiss, duration)
@@ -135,29 +141,5 @@ export function controls(
     drag = undefined
   }
 
-  const pad = get('#stick'),
-    nub = get('#stick i')
-  const move = (e: PointerEvent) => {
-    if (!pad.hasPointerCapture(e.pointerId) || !active() || player.mode === 'telescope') return
-    if (player.mode === 'sit') player.stand()
-    const { left, top, width } = pad.getBoundingClientRect()
-    const dx = e.clientX - left - width / 2,
-      dy = e.clientY - top - width / 2
-    const radius = Math.hypot(dx, dy)
-    if (radius > 48) player.keys.add('ShiftRight')
-    else player.keys.delete('ShiftRight')
-    player.moveX = dx / Math.max(radius, 32)
-    player.moveY = -dy / Math.max(radius, 32)
-    nub.style.transform = 'translate(' + player.moveX * 28 + 'px,' + -player.moveY * 28 + 'px)'
-  }
-  pad.onpointerdown = (e) => {
-    pad.setPointerCapture(e.pointerId)
-    move(e)
-  }
-  pad.onpointermove = move
-  pad.onlostpointercapture = () => {
-    player.moveX = player.moveY = 0
-    player.keys.delete('ShiftRight')
-    nub.style.transform = ''
-  }
+  return bindStick(get('#stick'), player, active)
 }

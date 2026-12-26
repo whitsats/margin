@@ -173,7 +173,7 @@ export function buildPinwheels(scene: T.Scene, colliders: ColliderSet, actions: 
       use: () => {
         gust = 0
         for (const wheel of wheels) wheel.delay = point.distanceTo(wheel.point) / 7
-        return { kind: 'toast', text: '风从一朵花跑到另一朵花', sound: { kind: 'rustle' } }
+        return { kind: 'toast', stamp: 'pinwheel', text: '风从一朵花跑到另一朵花', sound: { kind: 'rustle' } }
       },
     })
   }

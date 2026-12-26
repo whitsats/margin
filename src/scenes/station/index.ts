@@ -23,6 +23,7 @@ import { createNightTrain, createSnowfall } from './train'
 import { buildSnowman, snowmanPos } from './snowman'
 import { buildStarlight, starPos } from './starlight'
 import { buildPost, letterbox } from './post'
+import { buildSnowLog } from './snowLog'
 import { buildRoast, brazierPoint } from './roast'
 import { eastWalk, mailWalk } from '../walks'
 
@@ -100,6 +101,8 @@ function* buildStationScene(scene: T.Scene): Generator<void, SceneInstance & {
   const updatePost = buildPost(scene, colliders, interactions)
   yield
   const updateRoast = buildRoast(scene, colliders, interactions)
+  yield
+  const updateLog = buildSnowLog(scene, colliders, interactions)
 
   interactions.add(
     {
@@ -202,6 +205,7 @@ function* buildStationScene(scene: T.Scene): Generator<void, SceneInstance & {
       const night = sky.update(dt, clock, eye)
       updateSnowman(dt, night)
       updatePost(night)
+      updateLog(dt)
       const roastDistance = updateRoast(dt, clock, night, eye)
       updateStarlight(dt, clock, eye, night)
       arch.door.rotation.y += (doorAngle - arch.door.rotation.y) * (1 - Math.exp(-8 * dt))

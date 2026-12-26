@@ -8,6 +8,7 @@ export class Walker {
   readonly keys = new Set<string>()
   moveX = 0
   moveY = 0
+  stickRunning = false
   yaw = 0
   pitch = 0
   mode: Mode = 'walk'
@@ -100,6 +101,7 @@ export class Walker {
   clear() {
     this.keys.clear()
     this.moveX = this.moveY = 0
+    this.stickRunning = false
     this.velocity.set(0, 0, 0)
     this.sway = this.stride = 0
   }
@@ -218,7 +220,7 @@ export class Walker {
       if (dt > 0) this.terrain.prepareStep?.(this.feet, time)
       const right = this.moveX + Number(this.keys.has('KeyD')) - Number(this.keys.has('KeyA'))
       const forward = this.moveY + Number(this.keys.has('KeyW')) - Number(this.keys.has('KeyS'))
-      const running = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
+      const running = this.stickRunning || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
       const speed = (running ? 3.9 : 2.05) / Math.max(1, Math.hypot(right, forward))
       const c = Math.cos(this.yaw),
         s = Math.sin(this.yaw)

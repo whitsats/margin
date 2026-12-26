@@ -35,6 +35,10 @@ export function pathDistance(x: number, z: number): number {
 
 // The blanket, cushions and kite reel share a small level spot beside the trail.
 export const picnic = { x: -2, y: 32.05, z: -18 }
+export const dandelionSpots: readonly [number, number][] = [
+  [-5.8, 15.8],
+  [4.2, -14.5],
+]
 function onBlanket(x: number, z: number, margin: number) {
   return Math.abs(x - picnic.x) < 1.24 + margin && Math.abs(z - picnic.z) < 1.15 + margin
 }
@@ -406,6 +410,32 @@ export function* makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, ban
     if (!skipMarimba && !isShrub && s > 0.78) colliders.circle(x, z, s * 0.65)
   }
 
+  // Short tilted shelves where the turf breaks on the steep face below the west mill.
+  // Leave both grassy shoulders clear so the knoll can still be approached from either side.
+  const grit = random(615)
+  for (const [x, z, r] of [
+    [-38.2, -5.9, 0.88],
+    [-36.9, -5.7, 1.41],
+    [-35.6, -5.2, 1.13],
+    [-36.2, -4.3, 0.72],
+    [-33.8, -4, 0.56],
+    [-32.9, -4.2, 0.91],
+    [-31.6, -5.1, 1.42],
+    [-30.4, -5.3, 0.8],
+  ]) {
+    shadeFoot(g, x, z, r * 1.6)
+    if (r > 0.8) colliders.circle(x, z, r * 0.83)
+    rocks.stone(0x8b8d87, [x, ground(x, z), z], [1.23 * r, 0.64 * r, 0.86 * r], [0.22, grit() * 0.42, 0.14])
+    for (let i = 0; i < 6; i++) {
+      const u = x + (grit() * 2.6 - 1.3) * r,
+        v = z + (i % 2 ? 1 : -1) * (0.52 + grit() * 0.55) * r
+      const h = ground(u, v),
+        size = r * (0.16 + grit() * 0.32)
+      if (i % 3 === 0) cluster(u, v).shrub(shrubCols[i], [u, h, v], size * 1.63, grit() * 6, true)
+      else rocks.stone(rockCols[i % 4], [u, h, v], [size, 0.63 * size, 0.9 * size], [0.25, grit(), 0.18])
+    }
+  }
+
   const clock = { value: 0 }
   rocks.build(scene, true, stoneMaterial())
   yield
@@ -489,6 +519,10 @@ export function* makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, ban
         let h = length * (0.33 + 0.67 * verge) * (1 - 0.13 * nearPicnic)
         if (pinwheelWalk.near(x, z, 0.78) || westRidgeWalk.near(x, z, 0.78)) h *= 0.36
         if (Math.hypot(x + 10.2, z + 10.0) < 2.4) h *= 0.25
+        for (const [px, pz] of dandelionSpots) {
+          const d = (x - px) ** 2 + (z - pz) ** 2
+          if (d < 1.2) h *= mix(0.23, 1, smooth(0.22, 1.2, d))
+        }
         for (const pad of pads) h *= mix(0.105, 1, smooth(1.02, 1.52, Math.hypot(x - pad.x, z - pad.z)))
         dummy.position.set(x, y - 0.008, z)
         dummy.quaternion.setFromUnitVectors(up, slopeNormal.set(-dx, 1, -dz).normalize())
@@ -560,6 +594,7 @@ export function* makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, ban
     dummy.scale.setScalar(0.42 + rand() * 0.42)
     dummy.updateMatrix()
     const shade = flowerPalette[Math.floor(rand() * flowerPalette.length)]
+    if (dandelionSpots.some(([px, pz]) => Math.hypot(px - x, pz - z) < 0.66)) continue
     if (westRidgeWalk.near(x, z, 0.78) || Math.hypot(x + 10.2, z + 10.0) < 2.4) continue
     flowerMesh.setMatrixAt(fCount, dummy.matrix)
     flowerMesh.setColorAt(fCount++, col.set(shade))

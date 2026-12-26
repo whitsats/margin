@@ -1,4 +1,5 @@
 import type * as T from 'three'
+import type { Stamp } from './journal'
 
 /** Eye level in metres above the local walking surface. */
 export const eyeHeight = {
@@ -30,10 +31,11 @@ export interface RestSpot {
   leave?: () => void
 }
 
-export type Action =
+export type Action = { stamp?: Stamp } & (
   | { kind: 'sit' | 'telescope'; eye: T.Vector3; yaw: number; pitch: number; rest?: RestSpot }
   | { kind: 'note'; text: string }
   | { kind: 'toast'; text: string; sound?: SoundEvent }
+)
 
 export interface Focus {
   label: string

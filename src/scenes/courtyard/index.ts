@@ -18,6 +18,7 @@ import { createPondAndLeaves } from './pond'
 import { buildMill, wheelPoint } from './wheel'
 import { buildSwing, swingPoint } from './swing'
 import { buildCourtyardPuddle } from './puddle'
+import { buildLeafHollows } from './hollows'
 import { bambooWalk, westWalk } from '../walks'
 import {
   floor,
@@ -90,7 +91,9 @@ function* buildCourtyardScene(scene: T.Scene): Generator<void, SceneInstance & {
   const updateMill = buildMill(scene, colliders, interactions)
   yield
   const updateSwing = buildSwing(scene, colliders, interactions)
-  const updatePuddle = buildCourtyardPuddle(scene, interactions)
+  const updatePuddle = buildCourtyardPuddle(scene, colliders, interactions)
+  yield
+  const liftLeaves = buildLeafHollows(scene, colliders, interactions)
   for (const [x, z] of arch.pillars) interactions.pillar(x, z, 4.28, 7.58, 0.155)
   for (const [x, z] of arch.lanternPositions) {
     interactions.add({
@@ -115,7 +118,7 @@ function* buildCourtyardScene(scene: T.Scene): Generator<void, SceneInstance & {
       label: () => '往池里撒鱼食',
       use: () => {
         pond.scatter()
-        return { kind: 'toast', text: '撒下一把鱼食', sound: { kind: 'rustle' } }
+        return { kind: 'toast', stamp: 'koi', text: '撒下一把鱼食', sound: { kind: 'rustle' } }
       },
     })
   }
@@ -201,6 +204,7 @@ function* buildCourtyardScene(scene: T.Scene): Generator<void, SceneInstance & {
       const millDistance = updateMill(dt, clock, eye)
       const swingState = updateSwing(dt, clock, night, lanternsLit, eye)
       updatePuddle(dt, clock)
+      liftLeaves(dt)
       arch.update(dt, clock, night, lanternsLit)
       return {
         night,

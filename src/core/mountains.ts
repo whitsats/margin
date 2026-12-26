@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { atmosphere } from './atmosphere'
 import { random, smooth } from './shapes'
 
 // Periodic noise lets each range close at north without a normal seam.
@@ -98,7 +99,8 @@ export function* buildMountainRange(scene: T.Scene, clusters: Summit[], palette:
       const radius =
         105 + 87 * t + 13 * noise(a, 8) + 5.2 * noise(a, 21, 0.44) + 3.3 * noise(v - 0.076 * t, 51, 0.55)
       const y = baseY + t * (summit + relief * (snowy ? 1 : 0.69))
-      const x = Math.sin(a) * radius, z = -Math.cos(a) * radius
+      const x = Math.sin(a) * radius,
+        z = -Math.cos(a) * radius
       positions.push(x, palette.minimumHeight ? Math.max(y, palette.minimumHeight(x, z)) : y, z)
       if (!snowy) {
         tint
@@ -114,6 +116,27 @@ export function* buildMountainRange(scene: T.Scene, clusters: Summit[], palette:
       indices.push(left, right, left + cols, right, right + cols, left + cols)
     }
   }
+  // A lower-contrast skyline behind the saddles, with different summits
+  // from the nearer range. Leave the northern window on the aurora open.
+  yield
+  const start = positions.length / 3
+  for (let i = 0; i < cols; i++) {
+    const a = (i * 2 * Math.PI) / cols
+    const spur = 14 * noise(a, 13, 0.58) + 9 * noise(a, 38, 0.76) + 5 * noise(a, 77, 0.84) + 2 * noise(a, 208, 0.9)
+    const north = smooth(0.86, 1, Math.cos(a))
+    const h = snowy ? 100 + 1.45 * spur - 34 * north : 76 + spur
+    const r = 278 + 15 * noise(a, 7)
+    for (const t of [0, 1]) {
+      positions.push(Math.sin(a) * (r + 35 * t), t * h, -Math.cos(a) * (r + 35 * t))
+      if (!snowy) {
+        tint.copy(foot).lerp(crest, 0.3 * t)
+        colors.push(tint.r, tint.g, tint.b)
+      }
+    }
+    const j = start + 2 * i,
+      k = start + 2 * ((i + 1) % cols)
+    indices.push(j, k, j + 1, k, k + 1, j + 1)
+  }
   const geo = new T.BufferGeometry()
   geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
   if (!snowy) geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
@@ -122,6 +145,7 @@ export function* buildMountainRange(scene: T.Scene, clusters: Summit[], palette:
   const rock = new T.MeshLambertMaterial({ map: grain, vertexColors: !snowy })
   rock.onBeforeCompile = (shader) => {
     const header = 'varying vec3 summitPoint; varying float snowShelf;\n'
+    shader.uniforms.ridgeTime = atmosphere.get(scene)?.clock ?? { value: 0 }
     shader.vertexShader =
       header +
       shader.vertexShader
@@ -138,24 +162,45 @@ export function* buildMountainRange(scene: T.Scene, clusters: Summit[], palette:
           `
       #include <fog_vertex>
       #ifdef FOG_EXP2
-        vFogDepth *= mix(.92,${snowy ? 0.226 : 0.412}, smoothstep(15.,86.,position.y));
+        float backRange = smoothstep(218.,260.,length(position.xz));
+        float exposure = smoothstep(12.,${snowy ? 86 : 68}.,position.y);
+        vFogDepth *= mix(.83,${snowy ? 0.216 : 0.298}, exposure) + backRange * ${snowy ? 0.085 : 0.009};
       #endif
     `,
         )
     shader.fragmentShader =
       header +
+      'uniform float ridgeTime;\n' +
       (snowy ? alpineSurface : '') +
-      shader.fragmentShader.replace(
-        '#include <map_fragment>',
-        snowy
-          ? `
+      shader.fragmentShader
+        .replace(
+          '#include <map_fragment>',
+          snowy
+            ? `
       diffuseColor.rgb*=alpineRock(map,summitPoint,snowShelf);
     `
-          : `
-      float crest=texture2D(map,(summitPoint.xz+summitPoint.y*.53)*.034).r;
-      diffuseColor.rgb*=.82+.36*crest;
+            : `
+      vec2 p=summitPoint.xz+summitPoint.y*vec2(.34,-.56);
+      float coppice=texture2D(map,p*.003).r;
+      float crown=texture2D(map,p*.021).r;
+      float treeLine=smoothstep(.18,.61,snowShelf+.35*(crown-.5));
+      vec3 leaves=mix(vec3(.089,.144,.09),vec3(.52,.188,.039),smoothstep(.31,.68,coppice+.36*(crown-.5)));
+      diffuseColor.rgb=mix(diffuseColor.rgb,leaves,.72*treeLine)*(.74+.46*crown);
     `,
-      )
+        )
+        .replace(
+          '#include <fog_fragment>',
+          `
+      #ifdef USE_FOG
+        // Soft breaks in the valley mist follow the wind well below the summits.
+        vec2 q=summitPoint.xz*.00057+vec2(-.00027,.00011)*ridgeTime;
+        float wisp=texture2D(map,q).r + .41*texture2D(map,q*2.4).r;
+        float band=abs(summitPoint.y - ${snowy ? 41 : 32}. + (wisp-.7)*14.);
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,.41*(1.-smoothstep(0.,9.,band)));
+      #endif
+      #include <fog_fragment>
+    `,
+        )
   }
   rock.customProgramCacheKey = () => (snowy ? 'alpine-haze' : 'autumn-haze')
   const ridges = new T.Mesh(geo, rock)

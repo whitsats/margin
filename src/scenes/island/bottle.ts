@@ -2,6 +2,7 @@ import * as T from 'three'
 import type { InteractionList } from '../../core/interact'
 import { bark, oak, type Point } from '../../core/model'
 import { ContactShadows } from '../../core/shade'
+import { smooth } from '../../core/shapes'
 import { CraftModel } from '../../core/surface'
 import { ground } from './terrain'
 
@@ -18,23 +19,23 @@ const bottleNotes = [
 ]
 
 /** Fluted pale-coral scallop shell resting naturally in coastal sand. */
-function addScallopShell(m: CraftModel, pos: Point, yaw: number, scale: number) {
+export function addScallopShell(m: CraftModel, pos: Point, yaw: number, scale: number) {
   const outer = new T.Color(0xf2d9c6)
   const ribTint = new T.Color(0xdba28b)
   const c = new T.Color()
   m.at(pos, yaw, () => {
     m.patch(
-      16,
+      34,
       8,
       (u, v) => {
         const fan = (0.5 - u) * 2.08
-        const r = 0.014 + v * 0.115 * scale
+        const r = (0.014 + v * (0.115 + Math.sin(u * Math.PI * 11) * 0.004)) * scale
         const x = Math.sin(fan) * r
         const z = Math.cos(fan) * r
         const flute = Math.sin(u * Math.PI * 11) * 0.008 * scale * v
-        const dome = Math.sin(v * Math.PI * 0.85) * 0.024 * scale
+        const dome = Math.sin(v * Math.PI) * 0.028 * scale
         c.copy(outer).lerp(ribTint, (0.5 + 0.5 * Math.sin(u * Math.PI * 11)) * 0.55 * v)
-        return [[x, dome + flute + 0.005, z], c]
+        return [[x, dome + flute + 0.003, z], c]
       },
       false,
     )
@@ -85,40 +86,62 @@ export function buildIslandDriftBottle(scene: T.Scene, interactions: Interaction
   const shade = new ContactShadows()
 
   // Weathered sun-bleached driftwood branch, coastal pebbles, shells & smooth frosted sea-glass shards.
-  m.curve(
+  const spine = new T.CatmullRomCurve3([
+    new T.Vector3(-0.46, -0.014, 0.16),
+    new T.Vector3(-0.32, 0.024, 0.114),
+    new T.Vector3(-0.19, 0.046, 0.048),
+    new T.Vector3(0.06, 0.029, -0.14),
+    new T.Vector3(0.32, -0.013, -0.26),
+  ])
+  const grain = new T.Color(),
+    dark = new T.Color(0x80583b)
+  // Bleached ridges follow the twist of the branch, fading into sand at the ends.
+  m.patch(
+    32,
+    24,
+    (u, v) => {
+      const p = spine.getPoint(v)
+      const a = u * Math.PI * 2
+      const stripe = Math.sin(8 * a + 2.8 * v + 0.66 * Math.cos(3 * a + 7 * v))
+      const taper = Math.sin(v * Math.PI) ** 0.32
+      const r = (0.036 + stripe * 0.004 + 0.003 * Math.cos(3 * a + v)) * taper
+      const w = r * Math.sin(a)
+      grain.set(0xe0c69d).lerp(dark, 0.39 - stripe * 0.24 + 0.084 * Math.sin(27 * a + 5 * v))
+      return [[p.x + 0.54 * w, p.y + r * Math.cos(a), p.z + 0.84 * w], grain]
+    },
+    true,
     0x9e8c77,
-    [
-      [-0.46, 0.025, 0.16],
-      [-0.22, 0.055, 0.08],
-      [0.06, 0.048, -0.14],
-      [0.32, 0.032, -0.26],
-    ],
-    0.036,
-    14,
   )
-  m.rod(0x9e8c77, [-0.14, 0.052, 0.04], [-0.28, 0.11, -0.14], 0.02, 0.012, 8)
+  m.rod(0xb89668, [-0.176, 0.04, 0.036], [-0.216, 0.099, -0.064], 0.025, 0.017, 10)
+  m.rod(0xb89668, [-0.215, 0.094, -0.06], [-0.296, 0.11, -0.139], 0.018, 0.008, 8)
+  m.rod(0x9e8c77, [-0.222, 0.096, -0.072], [-0.208, 0.127, -0.127], 0.011, 0.004, 6)
   m.stone(0x9c968b, [0.24, 0.025, 0.14], [0.11, 0.045, 0.09], 0.7)
   m.stone(0x878177, [-0.26, 0.018, -0.22], [0.085, 0.036, 0.07], 1.9)
   m.stone(0xb4ab9b, [0.14, 0.016, 0.25], [0.062, 0.024, 0.052], 2.5)
   // Two tiny wave-frosted sea-glass pebbles glinting softly in the sand.
   m.lump(0x69b8a9, [-0.04, 0.012, 0.24], [0.024, 0.008, 0.019], [0.1, 0.8, 0], 1, 0.05)
   m.lump(0x8ad0c2, [0.22, 0.011, 0.03], [0.019, 0.007, 0.015], [0, 2.1, 0.1], 1, 0.05)
-  addScallopShell(m, [-0.15, 0.008, 0.22], 0.45, 1.0)
-  addScallopShell(m, [0.3, 0.008, -0.05], -1.25, 0.82)
-  addSpiralShell(m, [-0.24, 0.008, 0.09], -0.65, 1.0)
+  addScallopShell(m, [-0.15, 0, 0.22], 0.45, 1.0)
+  addScallopShell(m, [0.32, 0, -0.06], -1.25, 0.82)
+  addSpiralShell(m, [-0.305, 0.002, 0.197], -0.65, 1.0)
+  // The display crosses a crease in the one-metre sand grid.
+  for (let i = 0; i < m.positions.length; i += 3) {
+    m.positions[i + 1] += ground(bottleX + m.positions[i], bottleZ + m.positions[i + 2]) - bottleY
+  }
   m.mount(group)
 
   // Tilted glass bottle sub-assembly resting half-nestled in the warm sand.
   const bottle = new T.Group()
-  bottle.position.set(0.02, 0.048, 0.04)
-  bottle.rotation.set(1.22, 0.58, -0.18)
+  const restY = 0.057
+  bottle.position.set(0.018, restY, 0.004)
+  bottle.rotation.set(1.54, 0.28, -0.18, 'YXZ')
   group.add(bottle)
 
   // Rolled cream parchment scroll tied with a crimson ribbon + wax seal, tapered cork stopper & knotted hemp twine.
   const inside = new CraftModel({ woods: new Set([0xb89668, oak]) })
   inside.tube(0xf7ebd0, [0, 0.118, 0], 0.022, 0.024, 0.158, 18)
   inside.tube(0xc55238, [0, 0.118, 0], 0.0255, 0.0255, 0.014, 18)
-  inside.lump(0xb23925, [0.025, 0.118, 0.004], [0.005, 0.011, 0.011], [0, 0, 0], 1, 0.04)
+  inside.lump(0xb23925, [0.004, 0.118, -0.025], [0.013, 0.013, 0.005], [0, 0, 0], 1, 0.04)
   inside.lathe(
     0xb89668,
     [0, 0.305, 0],
@@ -169,18 +192,30 @@ export function buildIslandDriftBottle(scene: T.Scene, interactions: Interaction
       specular: 0xfff8e6,
       shininess: 98,
       transparent: true,
-      opacity: 0.56,
+      opacity: 0.44,
       depthWrite: false,
     }),
   )
   glassMesh.name = 'drift-bottle-glass'
+  glassMesh.material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `
+      float edge = pow(1.-max(dot(normal,normalize(vViewPosition)),0.), 2.);
+      outgoingLight += vec3(.13,.32,.28) * edge;
+      diffuseColor.a += .46 * edge;
+      #include <opaque_fragment>
+    `,
+    )
+  }
   bottle.add(glassMesh)
 
   shade.foot([bottleX, bottleY, bottleZ], 0.36, 0.32, 0.22, 0.24, 0.5, true, ground)
+  shade.add([bottleX + 0.08, bottleY, bottleZ + 0.14], 0.077, 0.19, 0.57, 0.45, true, ground)
   shade.mount(scene, 'bottle-shadow')
 
   let page = 0
-  let inspectEnergy = 0
+  let inspection = 2
 
   interactions.add({
     point: new T.Vector3(...bottlePoint),
@@ -188,26 +223,21 @@ export function buildIslandDriftBottle(scene: T.Scene, interactions: Interaction
     radius: 0.62,
     label: () => '拾起岸边漂流瓶',
     use: () => {
-      inspectEnergy = 1
+      inspection = 0
       return {
         kind: 'note',
+        stamp: 'bottle',
         text: bottleNotes[page++ % bottleNotes.length],
       }
     },
   })
 
-  return (dt: number, time: number) => {
-    if (inspectEnergy > 0.001) {
-      inspectEnergy *= Math.exp(-2.8 * dt)
-      bottle.position.y = 0.048 + inspectEnergy * 0.032
-      bottle.rotation.set(
-        1.22 - inspectEnergy * 0.28,
-        0.58 + Math.sin(time * 7) * inspectEnergy * 0.09,
-        -0.18 + Math.cos(time * 6) * inspectEnergy * 0.07,
-      )
-    } else if (bottle.position.y !== 0.048) {
-      bottle.position.y = 0.048
-      bottle.rotation.set(1.22, 0.58, -0.18)
-    }
+  return (dt: number) => {
+    if (inspection >= 2) return
+    inspection = Math.min(2, inspection + dt)
+    const lift = smooth(0, 0.35, inspection) * smooth(1.65, 0.5, inspection)
+    bottle.position.y = restY + lift * 0.075
+    bottle.rotation.x = 1.54 - lift * 0.28
+    bottle.rotation.y = 0.28 + lift * Math.sin(inspection * 5) * 0.13
   }
 }

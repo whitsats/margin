@@ -4,12 +4,9 @@ import { Model } from '../../core/model'
 import { leaf } from '../../core/props'
 import { random, smooth } from '../../core/shapes'
 import { CraftModel } from '../../core/surface'
-import { ground } from './terrain'
+import { dandelionSpots, ground } from './terrain'
 
-export const dandelionSpots: readonly [number, number][] = [
-  [-5.8, 15.8],
-  [4.2, -14.5],
-]
+export { dandelionSpots }
 
 const dandelionLines = [
   '一口气吹散满蓬绒球，白色小伞顺着山风飘向云海',
@@ -55,18 +52,19 @@ export function buildHighlandDandelions(scene: T.Scene, interactions: Interactio
       puffModel.rod(
         0xffffff,
         tip,
-        [tip[0] + dir.x * 0.007 + bx * 0.016, tip[1] + dir.y * 0.007 + by * 0.016, tip[2] + dir.z * 0.007 + bz * 0.016],
+        [
+          tip[0] + dir.x * 0.007 + bx * 0.016,
+          tip[1] + dir.y * 0.007 + by * 0.016,
+          tip[2] + dir.z * 0.007 + bz * 0.016,
+        ],
         0.0012,
         0.0007,
         3,
       )
     }
   }
-  const puffStarGeo = new T.BufferGeometry()
-  puffStarGeo.setAttribute('position', new T.Float32BufferAttribute(puffModel.positions, 3))
-  puffStarGeo.setAttribute('color', new T.Float32BufferAttribute(puffModel.colors, 3))
-  puffStarGeo.computeVertexNormals()
-  const puffStarMat = new T.MeshLambertMaterial({ vertexColors: true })
+  const puffStarGeo = puffModel.toGeometry()
+  const petals = new T.MeshLambertMaterial({ vertexColors: true })
 
   const puffMistGeo = new T.IcosahedronGeometry(0.054, 2)
   const puffMistMat = new T.MeshLambertMaterial({
@@ -81,13 +79,16 @@ export function buildHighlandDandelions(scene: T.Scene, interactions: Interactio
   calyxModel.lump(0x7c744c, [0, 0, 0], [0.015, 0.013, 0.015], [0, 0, 0], 1, 0.06)
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2
-    calyxModel.rod(0x557b37, [Math.cos(a) * 0.006, -0.01, Math.sin(a) * 0.006], [Math.cos(a) * 0.025, -0.026, Math.sin(a) * 0.025], 0.0038, 0.0014, 4)
+    calyxModel.rod(
+      0x557b37,
+      [Math.cos(a) * 0.006, -0.01, Math.sin(a) * 0.006],
+      [Math.cos(a) * 0.025, -0.026, Math.sin(a) * 0.025],
+      0.0038,
+      0.0014,
+      4,
+    )
   }
-  const calyxGeo = new T.BufferGeometry()
-  calyxGeo.setAttribute('position', new T.Float32BufferAttribute(calyxModel.positions, 3))
-  calyxGeo.setAttribute('color', new T.Float32BufferAttribute(calyxModel.colors, 3))
-  calyxGeo.computeVertexNormals()
-  const calyxMat = new T.MeshLambertMaterial({ vertexColors: true })
+  const calyxGeo = calyxModel.toGeometry()
 
   // Companion bright golden-yellow dandelion blossom (layered inner & outer ray florets)!
   const bloomModel = new Model(true)
@@ -99,18 +100,28 @@ export function buildHighlandDandelions(scene: T.Scene, interactions: Interactio
     const col = ring === 0 ? 0xf6b928 : 0xffd242
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + ring * 0.2
-      bloomModel.rod(col, [Math.cos(a) * 0.006, 0.003, Math.sin(a) * 0.006], [Math.cos(a) * len, lift, Math.sin(a) * len], 0.0042, 0.0022, 4)
+      bloomModel.rod(
+        col,
+        [Math.cos(a) * 0.006, 0.003, Math.sin(a) * 0.006],
+        [Math.cos(a) * len, lift, Math.sin(a) * len],
+        0.0042,
+        0.0022,
+        4,
+      )
     }
   }
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * Math.PI * 2
-    bloomModel.rod(0x557b37, [Math.cos(a) * 0.006, -0.006, Math.sin(a) * 0.006], [Math.cos(a) * 0.022, -0.018, Math.sin(a) * 0.022], 0.0035, 0.0014, 4)
+    bloomModel.rod(
+      0x557b37,
+      [Math.cos(a) * 0.006, -0.006, Math.sin(a) * 0.006],
+      [Math.cos(a) * 0.022, -0.018, Math.sin(a) * 0.022],
+      0.0035,
+      0.0014,
+      4,
+    )
   }
-  const bloomGeo = new T.BufferGeometry()
-  bloomGeo.setAttribute('position', new T.Float32BufferAttribute(bloomModel.positions, 3))
-  bloomGeo.setAttribute('color', new T.Float32BufferAttribute(bloomModel.colors, 3))
-  bloomGeo.computeVertexNormals()
-  const bloomMat = new T.MeshLambertMaterial({ vertexColors: true })
+  const bloomGeo = bloomModel.toGeometry()
 
   // Drifting parachute seed (tiny achene, gossamer stalk, 8-ray white umbrella).
   const seedModel = new Model(true)
@@ -120,199 +131,150 @@ export function buildHighlandDandelions(scene: T.Scene, interactions: Interactio
     const a = (i * Math.PI * 2) / 8
     seedModel.rod(0xffffff, [0, 0.012, 0], [Math.cos(a) * 0.023, 0.025, Math.sin(a) * 0.023], 0.0013, 0.0007, 3)
   }
-  const seedGeo = new T.BufferGeometry()
-  seedGeo.setAttribute('position', new T.Float32BufferAttribute(seedModel.positions, 3))
-  seedGeo.setAttribute('color', new T.Float32BufferAttribute(seedModel.colors, 3))
-  seedGeo.computeVertexNormals()
-  const seedMat = new T.MeshLambertMaterial({ vertexColors: true })
+  const seedGeo = seedModel.toGeometry()
 
   const rnd = random(839)
   const leafModel = new CraftModel({ woods: new Set() })
   const dummy = new T.Object3D()
 
-  interface SeedParticle {
-    age: number
-    life: number
-    x: number
-    y: number
-    z: number
-    vx: number
-    vy: number
-    vz: number
-    spin: number
-  }
-  interface StalkRig {
-    pivot: T.Group
-    puff?: T.Group
-    tipOffset: T.Vector3
-    phase: number
-  }
-  interface Patch {
-    stalks: StalkRig[]
-    regrow: number
-    gust: number
-    seeds: T.InstancedMesh
-    particles: SeedParticle[]
-  }
+  const stem = new Model(true)
+  stem.curve(
+    0x5f8540,
+    [
+      [0, -0.05, 0],
+      [0.022, 0.54, 0],
+      [0.048, 1, 0],
+    ],
+    0.0052,
+    7,
+  )
+  const stemGeo = stem.toGeometry()
 
-  let line = 0
-  const patches: Patch[] = dandelionSpots.map(([px, pz], idx) => {
+  const flowers = 6
+  const patches = dandelionSpots.map(([px, pz], idx) => {
     const py = ground(px, pz)
-    const stalks: StalkRig[] = []
-    const totalStems = 8 // 6 white seed puffballs + 2 companion golden blossoms!
-
-    for (let i = 0; i < totalStems; i++) {
-      const isBloom = i >= 6
-      const a = (i / totalStems) * Math.PI * 2 + rnd() * 0.42
-      const r = 0.07 + rnd() * 0.34
-      const sx = px + Math.cos(a) * r
-      const sz = pz + Math.sin(a) * r
-      const sy = ground(sx, sz)
-      const h = isBloom ? 0.21 + rnd() * 0.09 : 0.29 + rnd() * 0.16
-      const leanX = Math.cos(a) * 0.048
-      const leanZ = Math.sin(a) * 0.048
-
-      // Grounded basal dandelion leaf rosette radiating cleanly around the stem root.
-      for (let l = 0; l < 5; l++) {
-        leaf(leafModel, l % 2 ? 0x4f7836 : 0x699043, [sx, sy + 0.012, sz], a + l * 1.26, 0.145, 0.078, 0.026)
-      }
-
-      // Flexible animated stem pivot so each dandelion nods gently in the mountain breeze & bends when blown!
-      const pivot = new T.Group()
-      pivot.position.set(sx, sy, sz)
-      const sm = new Model(true)
-      sm.curve(
-        0x5f8540,
-        [
-          [0, -0.02, 0],
-          [leanX * 0.45, h * 0.54, leanZ * 0.45],
-          [leanX, h, leanZ],
-        ],
-        0.0052,
-        8,
-      )
-      sm.build(pivot, false)
-
-      const head = new T.Group()
-      head.position.set(leanX, h + 0.014, leanZ)
-      let puff: T.Group | undefined
-      if (isBloom) {
-        const bm = new T.Mesh(bloomGeo, bloomMat)
-        bm.rotation.set(leanZ * 2.2, a, -leanX * 2.2)
-        head.add(bm)
-      } else {
-        const calyx = new T.Mesh(calyxGeo, calyxMat)
-        puff = new T.Group()
-        puff.name = 'dandelion-puff'
-        puff.add(new T.Mesh(puffStarGeo, puffStarMat), new T.Mesh(puffMistGeo, puffMistMat))
-        head.add(calyx, puff)
-      }
-      pivot.add(head)
-      group.add(pivot)
-      stalks.push({ pivot, puff, tipOffset: new T.Vector3(sx + leanX, sy + h + 0.02, sz + leanZ), phase: i * 1.27 + idx })
+    const point = new T.Vector3(px, py + 0.36, pz)
+    function instances(geo: T.BufferGeometry, material: T.Material, count: number, radius = 1.15) {
+      const mesh = new T.InstancedMesh(geo, material, count)
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+      mesh.boundingSphere = new T.Sphere(point.clone(), radius)
+      mesh.receiveShadow = true
+      group.add(mesh)
+      return mesh
     }
-
-    const particles: SeedParticle[] = Array.from({ length: 36 }, () => ({
-      age: 99,
-      life: 5.5,
-      x: px,
-      y: py,
-      z: pz,
-      vx: 0,
-      vy: 0,
-      vz: 0,
+    const stems = instances(stemGeo, petals, flowers + 2)
+    const blooms = instances(bloomGeo, petals, 2)
+    const cups = instances(calyxGeo, petals, flowers)
+    const puffs = instances(puffStarGeo, petals, flowers)
+    puffs.name = 'dandelion-puff'
+    const mist = instances(puffMistGeo, puffMistMat, flowers)
+    const parts = [stems, blooms, cups, puffs, mist]
+    const seeds = instances(seedGeo, petals, 36, 11)
+    seeds.name = `dandelion-seeds-${idx}`
+    seeds.count = 0
+    const stalks = Array.from({ length: flowers + 2 }, (_, i) => {
+      const angle = (i * Math.PI) / 4 + rnd() * 0.42
+      const r = 0.13 + rnd() * 0.29
+      const x = px + Math.cos(angle) * r,
+        z = pz + Math.sin(angle) * r
+      const root = new T.Vector3(x, ground(x, z), z)
+      const height = i >= flowers ? 0.24 + rnd() * 0.09 : 0.33 + rnd() * 0.16
+      for (let l = 0; l < 5; l++) {
+        leaf(leafModel, l % 2 ? 0x4f7836 : 0x699043, [x, root.y + 0.012, z], angle + l * 1.26, 0.145, 0.078, 0.026)
+      }
+      return { root, angle, height, phase: i * 1.27 + idx, head: new T.Vector3() }
+    })
+    const particles = Array.from({ length: 36 }, (_, i) => ({
+      from: stalks[i % flowers].head,
+      delay: i * 0.011,
+      life: 0,
+      position: new T.Vector3(),
+      speed: new T.Vector3(),
       spin: 0,
     }))
-    const seeds = new T.InstancedMesh(seedGeo, seedMat, particles.length)
-    seeds.name = `dandelion-seeds-${idx}`
-    seeds.instanceMatrix.setUsage(T.DynamicDrawUsage)
-    seeds.boundingSphere = new T.Sphere(new T.Vector3(px, py + 2.0, pz), 9.5)
-    for (let i = 0; i < particles.length; i++) {
-      dummy.scale.setScalar(0)
-      dummy.updateMatrix()
-      seeds.setMatrixAt(i, dummy.matrix)
-    }
-    seeds.instanceMatrix.needsUpdate = true
-    group.add(seeds)
-
-    const patch: Patch = { stalks, regrow: 1, gust: 0, seeds, particles }
-
+    const breath = new T.Vector2()
+    const recovery = 8.5
+    let elapsed = recovery
+    let line = idx
     interactions.add({
-      point: new T.Vector3(px, py + 0.36, pz),
+      point,
       range: 3.1,
       radius: 0.65,
+      when: () => elapsed >= recovery,
       label: () => '轻吹蒲公英',
-      use: () => {
-        patch.regrow = 0
-        patch.gust = 1
-        const puffStalks = patch.stalks.filter((s) => s.puff)
-        for (let i = 0; i < patch.particles.length; i++) {
-          const p = patch.particles[i]
-          const src = puffStalks[i % puffStalks.length].tipOffset
-          p.age = -(i % 6) * 0.055
-          p.life = 4.6 + rnd() * 2.8
-          p.x = src.x + (rnd() - 0.5) * 0.06
-          p.y = src.y + (rnd() - 0.5) * 0.06
-          p.z = src.z + (rnd() - 0.5) * 0.06
-          p.vx = 0.64 + rnd() * 0.58
-          p.vy = 0.3 + rnd() * 0.42
-          p.vz = -0.38 + (rnd() - 0.5) * 0.48
+      use: (eye) => {
+        elapsed = 0
+        breath.set(px - eye.x, pz - eye.z)
+        if (breath.lengthSq() < 0.01) breath.set(1, -0.4)
+        breath.normalize()
+        for (const p of particles) {
+          p.life = 4.6 + rnd() * 2.6
+          const speed = 0.58 + rnd() * 0.46,
+            side = (rnd() - 0.5) * 0.64
+          p.speed.set(breath.x * speed - breath.y * side, 0.4 + rnd() * 0.41, breath.y * speed + breath.x * side)
           p.spin = (rnd() - 0.5) * 3.1
         }
-        return {
-          kind: 'toast',
-          text: dandelionLines[line++ % dandelionLines.length],
-          sound: { kind: 'rustle' },
-        }
+        return { kind: 'toast', stamp: 'seeds', text: dandelionLines[line++ % dandelionLines.length], sound: { kind: 'rustle' } }
       },
     })
 
-    return patch
-  })
-
-  leafModel.mount(group, false)
-
-  return (dt: number, time: number) => {
-    for (const patch of patches) {
-      patch.regrow = Math.min(1, patch.regrow + dt * 0.11)
-      patch.gust *= Math.exp(-3.4 * dt)
-      const puffScale = smooth(0.22, 1, patch.regrow)
-
-      for (const s of patch.stalks) {
-        const swayZ = Math.sin(time * 1.65 + s.phase) * 0.055 - patch.gust * 0.24
-        const swayX = Math.cos(time * 1.35 + s.phase * 0.7) * 0.04 + patch.gust * 0.12
-        s.pivot.rotation.set(swayX, 0, swayZ)
-        if (s.puff) {
-          s.puff.visible = puffScale > 0.02
-          s.puff.scale.setScalar(Math.max(0.01, puffScale))
-        }
-      }
-
-      let moving = false
-      for (let i = 0; i < patch.particles.length; i++) {
-        const p = patch.particles[i]
-        if (p.age >= p.life) continue
-        p.age += dt
-        if (p.age < 0 || p.age >= p.life) {
-          dummy.scale.setScalar(0)
-          dummy.updateMatrix()
-          patch.seeds.setMatrixAt(i, dummy.matrix)
-          moving = true
-          continue
-        }
-        const gust = Math.sin(time * 2.2 + i * 1.4) * 0.24
-        p.x += (p.vx + gust) * dt
-        p.y += (p.vy * Math.exp(-p.age * 0.34) + 0.085 * Math.sin(time * 2.8 + i)) * dt
-        p.z += (p.vz + Math.cos(time * 1.8 + i) * 0.22) * dt
-        const fade = Math.min(1, p.age * 4) * Math.min(1, (p.life - p.age) * 1.2)
-        dummy.position.set(p.x, p.y, p.z)
-        dummy.rotation.set(0.35 * Math.sin(time * 2.4 + i), time * p.spin, 0.35 * Math.cos(time * 2.1 + i))
-        dummy.scale.setScalar(fade * 1.15)
+    return (dt: number, time: number) => {
+      const last = elapsed
+      elapsed = Math.min(recovery, elapsed + dt)
+      const bend = smooth(0, 0.19, elapsed) * Math.exp(-2.8 * elapsed) * 0.45
+      for (let i = 0; i < stalks.length; i++) {
+        const s = stalks[i]
+        const swayX = Math.cos(time * 1.35 + s.phase * 0.7) * 0.04 + breath.y * bend
+        const swayZ = Math.sin(time * 1.65 + s.phase) * 0.055 - breath.x * bend
+        dummy.position.copy(s.root)
+        dummy.rotation.set(swayX, -s.angle, swayZ, 'XZY')
+        dummy.scale.set(1, s.height, 1)
         dummy.updateMatrix()
-        patch.seeds.setMatrixAt(i, dummy.matrix)
-        moving = true
+        stems.setMatrixAt(i, dummy.matrix)
+        s.head.set(0.048, 1, 0).applyMatrix4(dummy.matrix)
+        dummy.position.copy(s.head)
+        dummy.scale.setScalar(1)
+        dummy.updateMatrix()
+        if (i >= flowers) blooms.setMatrixAt(i - flowers, dummy.matrix)
+        else {
+          cups.setMatrixAt(i, dummy.matrix)
+          const t = elapsed - i * 0.011
+          const scale = 1 - smooth(0, 0.42, t) + smooth(2.2 + i * 0.19, 7.5 + i * 0.18, t)
+          dummy.scale.setScalar(Math.max(0.001, scale))
+          dummy.updateMatrix()
+          puffs.setMatrixAt(i, dummy.matrix)
+          mist.setMatrixAt(i, dummy.matrix)
+        }
       }
-      if (moving) patch.seeds.instanceMatrix.needsUpdate = true
+      for (const part of parts) part.instanceMatrix.needsUpdate = true
+      puffs.visible = mist.visible = elapsed < 0.48 || elapsed > 2.2
+      if (last >= recovery) return
+
+      // The seeds leave the bent heads in waves, then turn into the prevailing mountain breeze.
+      seeds.count = 0
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i]
+        const age = elapsed - p.delay
+        if (age <= 0 || age >= p.life) continue
+        if (last <= p.delay) p.position.copy(p.from)
+        const gust = Math.exp(-age * 0.84)
+        const step = Math.min(dt, age)
+        p.position.x += (p.speed.x * gust + 0.66 * (1 - gust) + Math.sin(time * 2.2 + i * 1.4) * 0.24) * step
+        p.position.y += (p.speed.y * Math.exp(-age * 0.34) + 0.085 * Math.sin(time * 2.8 + i)) * step
+        p.position.z += (p.speed.z * gust - 0.3 * (1 - gust) + Math.cos(time * 1.8 + i) * 0.22) * step
+        dummy.position.copy(p.position)
+        dummy.rotation.set(0.35 * Math.sin(time * 2.4 + i), time * p.spin, 0.35 * Math.cos(time * 2.1 + i))
+        dummy.scale.setScalar(1.24 * smooth(0, 0.16, age) * smooth(p.life, p.life - 0.95, age))
+        dummy.updateMatrix()
+        seeds.setMatrixAt(seeds.count++, dummy.matrix)
+      }
+      if (seeds.count) seeds.instanceMatrix.needsUpdate = true
     }
+  })
+  leafModel.mount(group, false)
+  const update = (dt: number, time: number) => {
+    for (const animate of patches) animate(dt, time)
   }
+  update(0, 0)
+  return update
 }

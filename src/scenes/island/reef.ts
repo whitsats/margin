@@ -11,18 +11,21 @@ export function makeSeaArch(scene: T.Scene, rock: T.Material) {
   const color = new T.Color(),
     stone = new T.Color(0x80817c),
     moss = new T.Color(0x8eab58)
-  const bands = 72,
-    sides = 40
+  const bands = 110,
+    sides = 68
   for (let j = 0; j <= bands; j++) {
     const angle = -0.38 + ((Math.PI + 0.76) * j) / bands
     const c = Math.cos(angle),
       s = Math.sin(angle)
     for (let i = 0; i < sides; i++) {
       const a = (i / sides) * Math.PI * 2
+      const seam = 3.2 * s * (10.9 + 3.6 * Math.cos(a)) + 0.8 * Math.cos(a * 2) + 2 * c
+      const joint = Math.abs(Math.sin(8 * a + 3.4 * angle + 0.46 * Math.sin(3 * a)))
       const ridge =
         0.31 * Math.sin(7 * angle + 2 * a) +
         0.19 * Math.cos(13 * angle - 3 * a) +
-        0.09 * Math.sin(19 * angle + 5 * a)
+        0.09 * Math.sin(19 * angle + 5 * a) +
+        (0.36 * (joint - 0.67) + 0.13 * Math.cos(seam)) * (1 - 0.62 * s)
       const r = (3.65 + 0.59 * Math.cos(2 * angle) + ridge) * Math.cos(a)
       const x = -60 + c * (8.1 + r) + 0.52 * Math.cos(3 * angle)
       const y = s * (10.9 + r) + 1.17 * Math.sin(2 * angle) + ridge * 0.65
@@ -33,7 +36,7 @@ export function makeSeaArch(scene: T.Scene, rock: T.Material) {
         .set(0x485965)
         .lerp(stone, T.MathUtils.smoothstep(y, 0, 10))
         .lerp(moss, grass)
-      color.multiplyScalar(0.88 + 0.22 * Math.sin(y * 2.5 + angle * 4 + ridge) + 0.12 * ridge)
+      color.multiplyScalar(0.79 + 0.23 * joint + 0.13 * Math.sin(y * 2.5 + angle * 4 + ridge) + 0.12 * ridge)
       tint.push(color.r, color.g, color.b)
       if (j === bands) continue
       const p = j * sides + i,
@@ -51,6 +54,20 @@ export function makeSeaArch(scene: T.Scene, rock: T.Material) {
   scene.add(stoneArch)
   const reef = new RockBatch(),
     rng = random(940)
+  // The lower shelves lean away from the channel, leaving the hull and
+  // the view through the opening clear at every point in the crossing.
+  for (const [x, y, z, w, h, d] of [
+    [-70.3, 1.1, 13.1, 2.8, 3.1, 2.55],
+    [-68.7, 0.22, 15, 2.72, 1.44, 1.84],
+    [-66.7, 1.52, 13, 1.64, 2.6, 1.94],
+    [-69.9, 2.3, 8.6, 2.4, 2.7, 2.1],
+    [-51.1, 0.2, 14.6, 2.91, 1.46, 1.83],
+    [-49.1, 2.5, 13.4, 2.38, 3.55, 2.2],
+    [-53.2, 1.1, 8.5, 1.98, 2.8, 2.24],
+    [-50, 0.54, 7.2, 2.4, 1.46, 2.13],
+  ]) {
+    reef.stone(0x707574, [x, y, z], [w, h, d], [0.04, x * 0.12, x < -60 ? -0.18 : 0.14])
+  }
   for (const side of [-1, 1]) {
     for (let i = 0; i < 25; i++) {
       const x = -60 + side * (7.5 + 6 * rng())
@@ -64,7 +81,29 @@ export function makeSeaArch(scene: T.Scene, rock: T.Material) {
       )
     }
   }
-  reef.build(scene, true, rock)
+  reef.build(scene, true, rock).name = 'arch-shelves'
+
+  // Small windswept patches share the existing crown with the lone oak.
+  const scrub = new Batch(true)
+  for (const [j, i] of [
+    [42, 2],
+    [49, 64],
+    [54, 3],
+    [62, 1],
+    [65, 65],
+  ]) {
+    const k = (j * sides + i) * 3
+    for (let n = 0; n < 7; n++) {
+      const w = 0.19 + rng() * 0.48
+      scrub.lump(
+        n % 2 ? 0x82994a : 0x5d793e,
+        [xyz[k] + rng() - 0.5, xyz[k + 1] - 0.11, xyz[k + 2] + rng() - 0.5],
+        [w, 0.66 * w, 0.81 * w],
+        [0, n, 0.2],
+      )
+    }
+  }
+  scrub.build(scene, true)
 }
 
 // Lathed fuselage along local +X. The back is slate blue, the underside ivory.

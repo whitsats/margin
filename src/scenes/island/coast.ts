@@ -17,10 +17,13 @@ export function* seascape(scene: T.Scene, leaves: T.Material, stone: T.MeshLambe
     [-145, 26, 25, 19],
     [-102, 54, 9, 10],
     [-126, 94, 25, 12],
-    [149, -25, 54, 24],
+    [154, -25, 45, 24],
     [126, 112, 22, 21],
-    [14, 152, 68, 29],
+    [14, 158, 52, 29],
     [-68, 105, 15, 13],
+    [48, 119, 10, 12],
+    [61, 125, 5, 5],
+    [121, -3, 8, 10],
   ]
   yield* offshore(scene, stacks, leaves, stone)
 

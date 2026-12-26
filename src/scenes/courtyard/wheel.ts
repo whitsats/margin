@@ -158,6 +158,7 @@ export function buildMill(scene: T.Scene, colliders: ColliderSet, interactions: 
       open = !open
       return {
         kind: 'toast',
+          stamp: open ? 'wheel' : undefined,
         text: open ? '竹渠里的水落了下来' : '水车慢慢停了',
         sound: { kind: open ? 'water' : 'rustle' },
       }

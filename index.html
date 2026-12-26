@@ -42,8 +42,13 @@
       <div class="menu">
         <h2 id="pause-title">漫步暂停</h2>
         <div id="pause-places" class="places pause-places" role="group" aria-label="切换地点"></div>
-        <nav id="stops" aria-label="直接前往附近的风景"></nav>
-        <p class="touch-guide">左手推摇杆漫步，右手滑动环顾<br>看向身旁的物件，轻触提示就能互动</p>
+        <button type="button" id="open-journal" aria-controls="journal" aria-keyshortcuts="J">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14M17 4v7l1.5-1L20 11V4"/>
+          </svg>
+          散步手记<kbd>J</kbd>
+        </button>
+        <p class="touch-guide">左手推摇杆走路，右手滑动环顾<br>双击摇杆，第二下按住再推可轻跑<br>看向身旁的物件，轻触提示就能互动</p>
         <dl>
           <div><dt>W A S D</dt><dd>漫步</dd></div>
           <div><dt>Shift</dt><dd>轻跑</dd></div>
@@ -64,8 +69,24 @@
         </div>
       </div>
     </section>
+    <section id="journal" class="screen" role="dialog" aria-labelledby="journal-heading" hidden>
+      <div class="notebook">
+        <div class="chapters">
+          <header><h2 id="journal-heading">散步手记</h2><span id="stamp-count"></span></header>
+          <div id="chapters" role="group" aria-label="翻看不同场景的印章"></div>
+        </div>
+        <div class="stamp-page">
+          <div id="stamp-detail" aria-live="polite" aria-atomic="true"></div>
+          <div id="imprints" role="group" aria-label="本页印章"></div>
+        </div>
+        <button id="close-journal" type="button" aria-label="合上手记">合上
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 3l10 10M13 3 3 13"/></svg>
+        </button>
+        <p id="journal-warning" role="status" hidden>浏览器未能保存手记，新的印章只留在本次漫步中。</p>
+      </div>
+    </section>
     <section class="screen" id="paper" hidden>
-      <button aria-label="合上" id="fold"><span></span><small>合上</small></button>
+      <button id="fold"><span></span><small>合上</small></button>
     </section>
     <button type="button" id="fullscreen" hidden>
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

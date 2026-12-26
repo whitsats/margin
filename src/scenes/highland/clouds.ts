@@ -67,20 +67,26 @@ void main() {
   float seams=grain(uv*.081);
   float vein=grain(vec2(.18*p.x+.12*p.z,.31*p.y+.052*p.x-.056*p.z+seams));
   float grit=grain(uv*1.12+vein*2.)-.5;
-  float relief=(seams-.5)*.62+(vein-.5)*.68+.48*grit;
-  vec3 N=normalize(n+vec3(.26*relief,.18*(vein-.5),-.11*grit));
+  // Gouges run downhill across the snow line. An exposed rib can be
+  // followed from the summit into the mist through the long lens.
+  float ridge=grain(vec2(.23*p.x-.14*p.z-.036*p.y,.095*p.y+.047*p.z)+seams*.89);
+  float rib=(1.-smoothstep(.01,.28,abs(ridge-.48)))*smoothstep(.12,.84,vein);
+  float relief=(seams-.5)*.62+(vein-.5)*.68+.48*grit-.18*rib;
+  vec3 N=normalize(n+vec3(.29*relief,.19*(vein-.5),-.14*grit));
   float exposure=dot(N,sun);
   float sunlit=smoothstep(-.27,.87,exposure+.3*relief);
   float freeze=p.y-54.-19.*depth+6.*relief+1.65*grit-4.*exposure;
-  float snow=smoothstep(-6.,5.,freeze)*smoothstep(.41,.64,N.y+.14*relief+.003*freeze);
+  float snow=smoothstep(-8.,5.,freeze)*smoothstep(.42,.68,N.y+.23*relief+.003*freeze-.082*rib);
   vec3 rock=shade*mix(vec3(.33,.4,.54),vec3(.83,.78,.78),sunlit);
   float dusk=1.-smoothstep(.03,.34,abs(night-.45));
   float crest=smoothstep(54.,92.,p.y);
   float alpenglow=dusk*crest*smoothstep(-.42,.54,exposure+.26*N.y);
   vec3 ice=mix(shade*vec3(.66,.76,.95),light,.22+.74*sunlit);
   ice=mix(ice,light,.68*alpenglow);
-  vec3 cliff=mix(rock,ice,snow)*(.99+.16*relief);
-  float clarity=smoothstep(.3,34.,base+3.*vein)*mix(.94,.62,depth);
+  vec3 cliff=mix(rock,ice,snow)*(.99+.16*relief-.08*rib);
+  float clarity=smoothstep(.3,33.,base+4.*vein)*mix(.96,.62,depth);
+  float vapour=grain(p.xz*.012+vec2(-.015,.004)*bankClock);
+  clarity*=1.-.44*(1.-smoothstep(0.,6.5,abs(above-19.+9.*(vapour-.5))))*smoothstep(.22,.83,vapour);
   vec3 haze=mix(mix(shade,light,.6),mix(horizon,shade,.4),smoothstep(5.,45.,base));
   gl_FragColor=sRGBTransferEOTF(vec4(mix(haze,cliff,clarity),alpha));
   #include <colorspace_fragment>
@@ -125,7 +131,9 @@ function* ridgeGeometry(layer: number) {
       const v = g + 0.105 * foot * noise(g, 17) + 0.025 * noise(g - 0.2 * t, 23)
       const rib =
         7.8 * (0.36 - Math.abs(noise(v, 52, 0.89))) + 3.7 * (0.37 - Math.abs(noise(v + 0.1 * t, 125, 0.92)))
+      const crest = 2.4 * noise(v, 173, 0.94) + 1.08 * noise(v, 361, 0.95)
       const y = 5 + (summit - 5) * t + 4 * foot * t * ledges + rib * t * (1 + 1.6 * foot)
+        + (layer === 0 ? 0.42 : 1) * t * crest
       positions.push(Math.sin(a) * radius, y, -Math.cos(a) * radius)
     }
   }

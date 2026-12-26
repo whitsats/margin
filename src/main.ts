@@ -4,14 +4,16 @@ import { Soundscape } from './audio'
 import { FilmCamera } from './camera'
 import { fitViewport, scopeLens } from './camera/framing'
 import { disposeScene } from './core/dispose'
-import { buildInSlices, type SceneDescriptor, type SceneInstance } from './core/scene'
+import { buildInSlices, type Action, type SceneDescriptor, type SceneInstance } from './core/scene'
+import { Journal, stamps } from './core/journal'
 import { Walker } from './player'
 import { ViewMotion } from './player/viewMotion'
 import { findScene, scenes } from './scenes'
 import { keyContrast } from './ui/keyContrast'
+import { journalView } from './ui/journal'
 import { announce, controls, dismiss, get, mobileFullscreen, prompt } from './ui'
 
-type Screen = 'intro' | 'walk' | 'album' | 'pause' | 'note'
+type Screen = 'intro' | 'walk' | 'album' | 'pause' | 'note' | 'journal'
 const canvas = get<HTMLCanvasElement>('#island')
 const enter = get<HTMLButtonElement>('#enter')
 const veil = get('#veil')
@@ -67,6 +69,9 @@ function start() {
   }
 
   const audio = new Soundscape()
+  const journal = new Journal()
+  const book = journalView(journal, scenes)
+  let beforeJournal: 'pause' | 'walk' = 'walk'
   let currentDescriptor = readInitialScene()
   let activeScene: SceneInstance = currentDescriptor.create(scene)
   audio.setAmbient(activeScene.ambient)
@@ -126,6 +131,7 @@ function start() {
   let resumeLook = false
 
   const isWalking = () => screen === 'walk'
+  const paused = () => screen === 'pause' || screen === 'journal'
   const telescope = () => player.mode === 'telescope'
   const target = () =>
     motion?.active ? null : activeScene.target(camera.position, camera.getWorldDirection(direction))
@@ -138,21 +144,6 @@ function start() {
     subtitleEl.textContent = currentDescriptor.subtitle
     returnBtn.textContent = currentDescriptor.returnLabel
     pauseTitle.textContent = currentDescriptor.name
-    const stops = get('#stops')
-    stops.replaceChildren()
-    for (const stop of currentDescriptor.stops) {
-      const button = document.createElement('button')
-      button.textContent = stop.name
-      button.onclick = () => {
-        if (switching) return
-        if (!player.visit(stop)) return announce('这里暂时走不过去')
-        photo = false
-        changed = true
-        show('walk')
-        if (!reduced) veil.animate([{ opacity: 0.82 }, { opacity: 0 }], { duration: 480, easing: 'ease-out' })
-      }
-      stops.append(button)
-    }
     document.body.style.background = currentDescriptor.background
     const metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
     if (metaTheme) metaTheme.content = currentDescriptor.themeColor
@@ -292,6 +283,7 @@ function start() {
   }
   const hud = () => {
     dismiss()
+    resetStick()
     get('#hud').hidden = !isWalking() || photo
     get('#keys').hidden = telescope()
     get('#stick').hidden = telescope()
@@ -314,6 +306,11 @@ function start() {
       window.setTimeout(() => (get('#intro').hidden = true), 660)
     }
     get('#pause').hidden = screen !== 'pause'
+    get('#journal').hidden = screen !== 'journal'
+    if (screen === 'journal') {
+      beforeJournal = previous === 'pause' ? 'pause' : 'walk'
+      book.open(currentDescriptor.id)
+    } else if (previous === 'journal' && screen === 'pause') get('#open-journal').focus()
     if (fullscreen) fullscreen.hidden = screen !== 'pause' && screen !== 'intro'
     get('#paper').hidden = screen !== 'note'
     if (previous === 'album' || next === 'album') film.setAlbum(next === 'album')
@@ -325,7 +322,7 @@ function start() {
     } else if (next !== 'note') {
       unlock()
     }
-    audio.setPaused(screen === 'pause')
+    audio.setPaused(paused())
   }
   function nextView() {
     const views = activeScene.scopeViews
@@ -364,8 +361,9 @@ function start() {
   function shoot() {
     if (isWalking() && photo && !exposing) shutter = true
   }
-  function openPage(text: string) {
+  function openPage(text: string, receipt?: string) {
     get('#fold span').textContent = text
+    get('#fold small').textContent = receipt ? receipt + '　·　合上' : '合上'
     show('note')
   }
   function use() {
@@ -374,12 +372,15 @@ function start() {
       return
     }
     const a = target()?.use()
-    if (!a) return
+    if (a) act(a)
+  }
+  function act(a: Action) {
+    const receipt = a.stamp && journal.record(a.stamp) ? `手记收录了「${stamps[a.stamp][1]}」` : undefined
     if (a.kind === 'note') {
-      openPage(a.text)
+      openPage(a.text, receipt)
     } else if (a.kind === 'toast') {
       if (a.sound) audio.play(a.sound)
-      announce(a.text)
+      announce(a.text, receipt ? 3000 : undefined, receipt)
       movingShadowsUntil = clock + 0.85
     } else {
       scopeFov = 34
@@ -387,6 +388,7 @@ function start() {
       subjectIndex = -1
       player.pose(a.kind, a.eye, a.yaw, a.pitch, a.rest)
       hud()
+      if (receipt) announce(receipt, 2800)
     }
   }
   function command(code: string) {
@@ -396,6 +398,10 @@ function start() {
       return
     }
     if (screen === 'intro') return
+    if (screen === 'journal') {
+      if (esc || code === 'KeyJ') show(beforeJournal)
+      return
+    }
     if (esc && escapeInteraction()) return
     if (screen === 'album') {
       if (code === 'KeyP' || (esc && !film.handleEscape())) show('walk')
@@ -403,6 +409,10 @@ function start() {
     }
     if (screen === 'note') {
       if (code === 'KeyE' || code === 'KeyR') show('walk')
+      return
+    }
+    if (code === 'KeyJ') {
+      show('journal')
       return
     }
     if (screen === 'pause') {
@@ -428,13 +438,7 @@ function start() {
         return
       }
       if (player.extra) {
-        const a = player.extra.use()
-        if (a.kind === 'note') openPage(a.text)
-        else if (a.kind === 'toast') {
-          if (a.sound) audio.play(a.sound)
-          announce(a.text)
-          movingShadowsUntil = clock + 0.85
-        }
+        act(player.extra.use())
         return
       }
     }
@@ -468,8 +472,10 @@ function start() {
 
   enter.onclick = () => {
     show('walk')
-    if (!dragHint) announce(touch ? '左侧移动，右侧滑动环顾' : 'WASD 漫步　·　移动鼠标环顾')
+    if (!dragHint) announce(touch ? '左侧摇杆走路，右侧滑动环顾' : 'WASD 漫步　·　移动鼠标环顾')
   }
+  get('#open-journal').onclick = () => command('KeyJ')
+  get('#close-journal').onclick = () => command('KeyJ')
   get('#resume').onclick = () => {
     cancelSwitch()
     show('walk')
@@ -495,7 +501,7 @@ function start() {
   }
   get('#fold').onclick = () => show('walk')
 
-  controls(
+  const resetStick = controls(
     canvas,
     player,
     isWalking,
@@ -535,7 +541,7 @@ function start() {
   })
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && isWalking()) show('pause')
-    audio.setPaused(document.hidden || screen === 'pause')
+    audio.setPaused(document.hidden || paused())
   })
   const viewport = new T.Vector2()
   function resize() {
@@ -566,7 +572,7 @@ function start() {
     const dt = T.MathUtils.clamp((now - prev) * 0.001, 0, 0.16)
     prev = now
     if (switching) return
-    if (screen === 'pause' || screen === 'album') {
+    if (paused() || screen === 'album') {
       if (changed) drawView(scene, camera)
       if (revealAfterDraw) {
         revealAfterDraw = false

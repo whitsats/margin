@@ -1,14 +1,15 @@
 import { FoliageCell } from '../../core/foliage'
 import * as T from 'three'
-import { Model, type Point } from '../../core/model'
-import { random } from '../../core/shapes'
+import type { Point } from '../../core/model'
+import { RockBatch } from '../../core/outcrop'
+import { random, smooth } from '../../core/shapes'
 
 // The old stacks used a single cone per distant tree. Build their coastline,
 // ledges and crown together, sampling the same surface for each pine root.
 export function* offshore(scene: T.Scene, stacks: number[][], leaves: T.Material, stone: T.MeshLambertMaterial) {
   const foliage = new FoliageCell(885)
   const rnd = random(501)
-  const plants = new Model(true)
+  const talus = new RockBatch()
   const colors: number[] = [],
     positions: number[] = [],
     index: number[] = []
@@ -18,8 +19,12 @@ export function* offshore(scene: T.Scene, stacks: number[][], leaves: T.Material
   for (const [id, [x, z, r, h]] of stacks.entries()) {
     yield
     const start = positions.length / 3
-    const sides = id === 0 ? 104 : 80,
-      rows = id === 0 ? 27 : 22
+    const sides = r > 30 ? 144 : r > 17 ? 104 : 64,
+      rows = r > 17 ? 36 : 26
+    const bedOffset = (a: number) => {
+      const u = a + id * 7.93
+      return 0.047 * Math.sin(2 * u + id) + 0.013 * Math.sin(7 * u)
+    }
     const p = (a: number, t: number): Point => {
       const u = a + id * 7.93
       const ledge =
@@ -27,14 +32,18 @@ export function* offshore(scene: T.Scene, stacks: number[][], leaves: T.Material
         0.077 * Math.cos(8 * u - 1.37 * t) +
         0.043 * Math.cos(17 * u + 0.7 * t) +
         0.03 * Math.sin(33 * u - t)
-      // Vary the inclination and height of each shelf. The shore mask,
-      // foot boulders and roots above still use this exact profile.
-      const bedding = 23 * t + 1.7 * Math.sin(3 * u) + id
-      const lip = 0.031 * Math.cos(bedding) + 0.017 * Math.sin(2 * bedding + u)
-      const taper = 2.42 + 0.5 * Math.sin(id * 2.38)
-      const rd = r * (1 + ledge) * (1 - t ** taper) * (0.99 + lip)
-      const shoulder = Math.sin(4 * u + t * 4) * 0.14 + t * 0.067 * Math.sin(11 * u + t * 7)
-      const alt = h * (1.16 * t + 0.075 * Math.sin(8 * t) + 4 * t * (1 - t) * shoulder)
+      // Long joints meet inclined rock beds. Keep the large islands from
+      // folding back over themselves where the coast faces the mainland.
+      const joint = Math.abs(Math.sin(6 * u + 0.55 * t + Math.sin(3 * u)))
+      const flutes = Math.abs(Math.sin(19 * u - 1.6 * t + 0.58 * Math.cos(8 * u)))
+      const cut = 0.1 * (joint - 0.74) + 0.044 * (flutes - 0.7)
+      const bed = t + bedOffset(a)
+      const shelves =
+        0.065 * smooth(0.16, 0.24, bed) + 0.093 * smooth(0.42, 0.51, bed) + 0.14 * smooth(0.65, 0.76, bed)
+      const taper = 2.29 + 0.58 * Math.sin(id * 2.38)
+      const rd = r * (1 + ledge + cut) * (1 - t ** taper) * (1 - shelves)
+      const shoulder = 0.094 * Math.sin(3 * u + 1.8 * t) + 0.04 * Math.sin(9 * u + t)
+      const alt = h * (1.18 * t + 0.04 * Math.sin(8 * t) + 4 * t * (1 - t) * shoulder)
       return [x + rd * Math.sin(a) + t * r * 0.12, alt - 0.91, z + 0.86 * rd * Math.cos(a)]
     }
     for (let j = 0; j <= rows; j++)
@@ -43,8 +52,11 @@ export function* offshore(scene: T.Scene, stacks: number[][], leaves: T.Material
           t = j / rows,
           pt = p(a, t)
         positions.push(...pt)
-        const lichen = T.MathUtils.smoothstep(t + 0.09 * Math.sin(5 * a + id) + 0.095 * rnd(), 0.54, 0.79)
-        tone.set(0x665a53).lerp(mineral, 0.45 + 0.17 * Math.sin(j * 3.4))
+        const bed = t + bedOffset(a)
+        const ledge = (1 - smooth(0, 0.082, Math.abs(bed - 0.48))) * smooth(-0.4, 1, Math.cos(a * 7 + id))
+        const lichen = Math.max(0.56 * ledge, smooth(0.58, 0.81, t + 0.09 * Math.sin(5 * a + id) + 0.095 * rnd()))
+        const seam = Math.cos(26 * t + 1.7 * Math.sin(2 * a + id) + 0.42 * Math.cos(7 * a))
+        tone.set(0x958277).lerp(mineral, 0.37 + 0.18 * seam + 0.28 * smooth(0.42, 0, t))
         tone
           .lerp(meadow, lichen)
           .multiplyScalar(0.71 + 0.22 * rnd() + 0.13 * Math.sin(a * 8) + 0.086 * Math.cos(16 * a + 2 * t))
@@ -60,16 +72,39 @@ export function* offshore(scene: T.Scene, stacks: number[][], leaves: T.Material
       const a = (2 * Math.PI * j) / sides
       const edge = p(a, 0)
       if (rnd() > 0.53) {
-        const w = r * (0.055 + 0.079 * rnd())
-        plants.stone(0x46595d, [edge[0], 0.26, edge[2]], [w, w * (0.31 + rnd() * 0.58), w], a, true)
+        const w = Math.min(33, r) * (0.046 + 0.089 * rnd())
+        const rise = 0.37 + rnd() * 0.63
+        talus.stone(0x536469, [edge[0], 0.08, edge[2]], [w, w * rise, w * 0.8], [0.14, a, 0.06])
+        if (rise > 0.84 && r > 11) {
+          // Root each buttress below the tide, including the narrow ones on tall stacks.
+          const [px, py, pz] = p(a, 0.16)
+          const height = Math.max(w, (py + w) * (0.55 + 0.14 * Math.sin(7 * a + id)))
+          const lean = 0.22 * Math.cos(9 * a)
+          talus.stone(
+            0x6c706b,
+            [px - w * 0.37 * Math.sin(a), height * 0.73, pz - w * 0.37 * Math.cos(a)],
+            [w * (1.1 + lean), height, 0.82 * w],
+            [0.17, a, lean],
+          )
+        }
       }
       // Keep the seed of the telescope's foreground islet independent of
       // the older hand-placed foam patches.
       if (rnd() < 0.32) rnd()
     }
-    for (let j = 0; j < (id === 0 ? 148 : 48); j++) {
+    // Only the flatter breaks in the rock support scrub below the tree line.
+    if (r > 16) {
+      for (let j = 0; j < sides; j += 3) {
+        const a = (2 * Math.PI * j) / sides
+        if (Math.cos(a * 7 + id) < 0.25) continue
+        const [px, py, pz] = p(a, 0.48 - bedOffset(a))
+        const size = (0.86 + 0.29 * Math.sin(17 * a)) * Math.min(r * 0.066, 1.76)
+        foliage.shrub(0x638341, [px, py - size * 0.17, pz], size, a, false)
+      }
+    }
+    for (let j = 0; j < (id === 0 ? 103 : r > 30 ? 122 : r < 9 ? 12 : 41); j++) {
       const a = rnd() * Math.PI * 2
-      const [px, py, pz] = p(a, 0.66 + 0.317 * rnd())
+      const [px, py, pz] = p(a, 0.65 + 0.32 * rnd())
       const size = (0.74 + 1.91 * rnd()) * Math.min(1.3, h * 0.093)
       const pine = j % 5 === 0
       const top = py + size * (pine ? 1.5 : 0.57)
@@ -142,6 +177,6 @@ export function* offshore(scene: T.Scene, stacks: number[][], leaves: T.Material
   const shelf = new T.Mesh(g, cliffs)
   shelf.name = 'offshore-cliffs'
   scene.add(shelf)
-  plants.build(scene, false, cliffs).name = 'offshore-rocks'
+  talus.build(scene, false, cliffs).name = 'offshore-rocks'
   foliage.finish(scene, offshoreHaze(new T.MeshLambertMaterial({ vertexColors: true })), offshoreHaze(leaves))
 }

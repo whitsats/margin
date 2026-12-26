@@ -16,6 +16,7 @@ import { FoliageCell, createBarkMaterial, createBiomeCanopyMaterial } from '../.
 import { createBank } from './shore'
 
 export const waterY = 3.55
+export const rainBasin = { x: -3.7, z: -25 }
 
 export function pathX(z: number): number {
   if (z <= 5.2) return 0
@@ -519,6 +520,23 @@ export function* makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
     [20.1,-3.8,7],[22.1,-6,8],[24.7,-5.8,7],[26.1,-2.5,6]]) {
     addBambooClump(x, z, n, grove)
   }
+  // Low canopies on the uphill side let the visitor see the fallen leaves underneath.
+  const saplings = random(502)
+  for (const [x, z, h] of [
+    [36.7, -13.2, 4.3],
+    [37.9, -12.3, 2.8],
+    [-28.6, 12.5, 3.6],
+    [-22.8, 10.3, 2.4],
+    [17.4, 22, 3.65],
+    [14.3, -28.1, 3.1],
+    [-21.6, 25.7, 2.8],
+  ]) {
+    if (colliders.hits(x, z)) continue
+    yield
+    shadeFoot(g, x, z, h * 0.41)
+    colliders.circle(x, z, 0.36)
+    buildMapleTree(cluster(x, z), x, ground(x, z), z, h, saplings, false)
+  }
   const clock = { value: 0 }
   yield
   const leaves = yield* createBiomeCanopyMaterial(clock, 'autumn')
@@ -597,6 +615,7 @@ export function* makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
         dummy.updateMatrix()
         const tint = grassPalette[Math.floor(rand() * grassPalette.length)]
         if (
+          Math.hypot(x - rainBasin.x, z - rainBasin.z) < 0.82 ||
           bambooWalk.near(x, z, 0.68) ||
           westWalk.near(x, z, 0.68) ||
           Math.hypot(x + 19.5, z + 16.2) < 2.8 ||
@@ -630,6 +649,7 @@ export function* makeCourtyardTerrain(scene: T.Scene, colliders: ColliderSet) {
     dummy.scale.setScalar(0.36 + rand() * 0.38)
     const tint = flowerPalette[Math.floor(rand() * flowerPalette.length)]
     if (
+      Math.hypot(x - rainBasin.x, z - rainBasin.z) < 0.72 ||
       bambooWalk.near(x, z, 0.7) ||
       westWalk.near(x, z, 0.7) ||
       Math.hypot(x - 22.85, z + 3.65) < 1.65 ||

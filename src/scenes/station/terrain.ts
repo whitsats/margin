@@ -363,6 +363,28 @@ export function* makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
     }
     shadeFoot(g, x, z, size * 1.2, 0.37)
   }
+  // Smaller generations of spruce gather on the lee side of the valley.
+  // Keep the line from the fallen trunk back to the station windows open.
+  const saplings = random(703)
+  for (const [x, z, h] of [
+    [-32.6, -11.2, 3.9],
+    [-32, -12.7, 2.1],
+    [-33.7, -10.5, 1.75],
+    [-29.9, 22.2, 3.4],
+    [-28.9, 21.1, 2.3],
+    [-13.8, -26.5, 2.7],
+    [34.6, -17.3, 3.1],
+    [35.9, -16.3, 1.63],
+    [25.6, 25.6, 3.6],
+    [26.5, 24.4, 2],
+  ]) {
+    if (colliders.hits(x, z)) continue
+    yield
+    shadeFoot(g, x, z, h * 0.45, 0.27)
+    colliders.circle(x, z, 0.35)
+    buildSpruceTree(cluster(x, z), x, ground(x, z), z, h, saplings, true, false)
+  }
+
   // Small banks left along the outer edge of the sleepers and the path.
   cluster(3, 18).drift(13, 32, () => 2.94, ground)
   cluster(6, 18).drift(13, 31, () => 6.26, ground)
