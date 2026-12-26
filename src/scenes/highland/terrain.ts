@@ -5,6 +5,7 @@ import { LeafLayers } from '../../core/leafLayers'
 import { terrainEdge } from '../../core/extent'
 import * as T from 'three'
 import { pinwheelWalk, westRidgeWalk } from '../walks'
+import { routes } from '../edges/routes'
 import { buildOrganicStonePath, buildRusticFence, type ColliderSet } from '../../core/craft'
 import { createBarkMaterial, createBiomeCanopyMaterial, FoliageCell } from '../../core/foliage'
 import type { Surface } from '../../core/scene'
@@ -344,7 +345,7 @@ export function* makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, ban
   const shrubCols = [0x4c8244, 0x629948, 0x7ead4b, 0x3f7341]
   for (let i = 0; i < 65; i++) {
     if (i % 12 === 0) yield
-    const x = (rand() - 0.5) * 98
+    let x = (rand() - 0.5) * 98
     let z = (rand() - 0.5) * 105 + 4
     let y = ground(x, z)
     if (y < 21.5 || pathDistance(x, z) < 5.5 || onOverlook(x, z)) continue
@@ -361,6 +362,12 @@ export function* makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, ban
       y = ground(x, z)
     }
     const close = Math.hypot(x, z) < 38
+    // Leave room for the low boughs on either side of the bend. Keep
+    // the same detail level so later trees use the same random sequence.
+    if (routes.highland.craft.near(x, z, 3.2)) {
+      x += z < 47 ? 3.2 : -3.2
+      y = ground(x, z)
+    }
     shadeFoot(g, x, z, 2.8)
     colliders.circle(x, z, 0.45)
     const b = cluster(x, z)
@@ -387,11 +394,12 @@ export function* makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, ban
     const s = 0.34 + rand() * 0.9
     const b = cluster(x, z)
     const isShrub = rand() < 0.56
-    const skipMarimba =
+    const keepClear =
+      Math.hypot(x + 30.4, z - 26) < 3.3 ||
       Math.hypot(x + 10.2, z + 10.0) < 4.4 ||
       westRidgeWalk.near(x, z, 1.45) ||
       Math.hypot(x + 16.3, z + 5.2) < 2.6
-    if (!skipMarimba) shadeFoot(g, x, z, 0.8 + s)
+    if (!keepClear) shadeFoot(g, x, z, 0.8 + s)
     for (let j = 0; j < 3; j++) {
       const a = s * (0.48 + j * 0.24)
       const palette = isShrub ? shrubCols : rockCols
@@ -400,14 +408,14 @@ export function* makeHighlandTerrain(scene: T.Scene, colliders: ColliderSet, ban
         v = z + (rand() - 0.5) * s * 0.7
       const angle = rand() * 6,
         base = ground(u, v)
-      if (skipMarimba) continue
+      if (keepClear) continue
       if (isShrub) {
         b.shrub(shade, [u, base, v], a, angle, Math.hypot(x, z) < 42)
       } else {
         rocks.stone(shade, [u, base + 0.07 * a, v], [a, 0.61 * a, 0.87 * a], [0.08, angle, 0.14])
       }
     }
-    if (!skipMarimba && !isShrub && s > 0.78) colliders.circle(x, z, s * 0.65)
+    if (!keepClear && !isShrub && s > 0.78) colliders.circle(x, z, s * 0.65)
   }
 
   // Short tilted shelves where the turf breaks on the steep face below the west mill.

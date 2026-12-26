@@ -12,12 +12,23 @@ export type Surface = 'grass' | 'wood' | 'stone' | 'snow' | 'gravel'
 
 export type SoundEvent = {
   kind: 'chime' | 'bell' | 'whistle' | 'water' | 'snow' | 'rustle' | 'clack' | 'marimba' | 'sizzle'
+    | 'skip' | 'mist' | 'sweep' | 'blow' | 'pop'
   /** Optional MIDI note or phrase index for pitched acoustic events. */
   note?: number
 }
 
+/** A close-up with a steady camera. The ray passes through the actual finger/mouse position. */
+export interface Pastime {
+  hint: string
+  /** Minimum width of the work area, relative to the standard lens height. */
+  minAspect?: number
+  gesture(phase: 'start' | 'move' | 'end', ray: T.Ray): { stamp?: Stamp; sound?: SoundEvent } | void
+  cancel(): void
+}
+
 export interface RestSpot {
   exitLabel: string
+  pastime?: Pastime
   /** Tower and reclining views share the rest controls but have no seat below the eye. */
   posture?: 'reclining' | 'standing'
   /** A desk shares its page sequence with the standing interaction. */

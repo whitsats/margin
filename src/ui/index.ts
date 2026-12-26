@@ -83,9 +83,18 @@ export function controls(
   look: (dx: number, dy: number) => void,
   zoom: (delta: number) => void,
   capture: () => void,
+  gesture: (phase: 'start' | 'move' | 'end', x: number, y: number) => boolean,
 ) {
   for (const button of document.querySelectorAll<HTMLButtonElement>('#hud button')) {
     button.onclick = () => command(button.dataset.code!)
+    // After a canvas drag some mobile browsers suppress the next synthetic
+    // click. Accept a release inside the same button exactly once.
+    button.addEventListener('touchend', (e) => {
+      if (!player.pastime || !e.cancelable) return
+      e.preventDefault()
+      const finger = e.changedTouches[0]
+      if (button.contains(document.elementFromPoint(finger.clientX, finger.clientY))) button.click()
+    }, { passive: false })
   }
   window.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return
@@ -108,6 +117,7 @@ export function controls(
 
   // A drag also works when the browser or the embed doesn't grant pointer lock.
   let drag: number | undefined,
+    playing = false,
     x = 0,
     y = 0,
     distance = 0
@@ -122,10 +132,15 @@ export function controls(
     drag = e.pointerId
     x = e.clientX
     y = e.clientY
+    playing = gesture('start', x, y)
     distance = 0
   }
   canvas.onpointermove = (e) => {
     if (!active() || drag !== e.pointerId) return
+    if (playing) {
+      gesture('move', e.clientX, e.clientY)
+      return
+    }
     const dx = e.clientX - x,
       dy = e.clientY - y
     distance += Math.abs(dx) + Math.abs(dy)
@@ -134,12 +149,26 @@ export function controls(
     y = e.clientY
   }
   canvas.onpointerup = (e) => {
-    if (drag === e.pointerId && distance < 6 && active()) capture()
+    if (drag !== e.pointerId) return
+    if (active()) {
+      if (playing) gesture('end', e.clientX, e.clientY)
+      else if (distance < 6) capture()
+    }
     drag = undefined
+    playing = false
   }
-  canvas.onpointercancel = () => {
+  const resetStick = bindStick(get('#stick'), player, active)
+  function resetDrag() {
+    if (playing) player.pastime?.cancel()
     drag = undefined
+    playing = false
+  }
+  canvas.onpointercancel = canvas.onlostpointercapture = (e: PointerEvent) => {
+    if (e.pointerId === drag) resetDrag()
   }
 
-  return bindStick(get('#stick'), player, active)
+  return () => {
+    resetStick()
+    resetDrag()
+  }
 }

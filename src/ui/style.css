@@ -367,6 +367,43 @@ kbd {
   background: #102b3094;
   font-size: 13px;
 }
+#island.playing {
+  cursor: crosshair;
+}
+#pastime-hint {
+  position: absolute;
+  top: max(5vh, env(safe-area-inset-top) + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 9px 18px;
+  border-radius: 24px;
+  background: #122b2d99;
+  letter-spacing: .06em;
+  transition: opacity .25s;
+}
+body:has(#toast.visible) #pastime-hint {
+  opacity: 0;
+}
+#hud.resting.playing :is(#action, #read, #keys) {
+  animation: none;
+}
+@media (pointer: coarse) {
+  #hud.resting.playing {
+    justify-content: flex-start;
+    padding: 0 0 max(24px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  }
+  #hud.resting.playing :is(#action, #read) {
+    padding-inline: 13px;
+  }
+}
+@media (pointer: coarse) and (max-width: 370px) {
+  #hud.resting.playing {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
+  }
+}
 @media (pointer: fine) {
   #hud.resting {
     justify-content: flex-start;

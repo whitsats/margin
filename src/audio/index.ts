@@ -253,6 +253,19 @@ export class Soundscape {
       for (const [ratio, gain, len] of partials) {
         m.tone(m.music, t, base * ratio, gain, len, base * ratio * 0.996, 0.004)
       }
+    } else if (event.kind === 'skip') {
+      const n = event.note ?? 0
+      m.rustle(m.master, t, 1550 + 110 * n, 0.14 / (1 + 0.21 * n), 0.22)
+      m.tone(m.master, t, 350 + n * 62, 0.06 / (1 + 0.23 * n), 0.115, 730 + n * 100, 0.003)
+    } else if (event.kind === 'sweep') {
+      m.rustle(m.master, t, random(1800, 2500), 0.098, 0.3, 0.034)
+      m.rustle(m.master, t + 0.05, 4050, 0.04, 0.18, 0.02)
+    } else if (event.kind === 'mist' || event.kind === 'blow') {
+      m.rustle(m.master, t, event.kind === 'mist' ? 860 : 1450, 0.08, 0.58, 0.12)
+    } else if (event.kind === 'pop') {
+      const hz = random(540, 910)
+      m.tone(m.master, t, hz, 0.048, 0.085, hz * 2.6, 0.003)
+      m.rustle(m.master, t, 4400, 0.045, 0.07)
     } else if (event.kind === 'water') {
       m.rustle(m.master, t, 720, 0.085, 0.62, 0.062)
       for (let i = 0; i < 6; i++) {

@@ -1,4 +1,5 @@
 import { withinTerrain } from '../../core/extent'
+import { buildEdges } from '../edges'
 import * as T from 'three'
 import { disposeScene } from '../../core/dispose'
 import { staged, silentAudioFrame, type SceneDescriptor, type SceneInstance } from '../../core/scene'
@@ -16,6 +17,7 @@ import { buildEasel, canvasPoint } from './easel'
 import { buildHammock, hammockPoint } from './hammock'
 import { buildIslandDriftBottle } from './bottle'
 import { buildShellHollow } from './shells'
+import { buildSkipping } from './skipping'
 import { easelWalk, hammockWalk } from '../walks'
 
 export { Facilities } from './facilities'
@@ -55,6 +57,10 @@ function* buildIslandScene(scene: T.Scene): Generator<void, SceneInstance & {
   const updateBottle = buildIslandDriftBottle(scene, items.interactions)
   yield
   const openShell = buildShellHollow(scene, items.interactions)
+  const skip = buildSkipping(scene, items.interactions)
+  const edges = yield* buildEdges(scene, 'island', ground, items.interactions, (x, z, r) =>
+    obstacles.push([x, z, r]),
+  )
 
   const worldBlocked = (x: number, z: number) => {
     for (const [cx, cz, r] of obstacles) if ((x - cx) ** 2 + (z - cz) ** 2 < r * r) return true
@@ -111,12 +117,14 @@ function* buildIslandScene(scene: T.Scene): Generator<void, SceneInstance & {
       swayHammock(dt, clock, night)
       updateBottle(dt)
       openShell(dt)
+      const tap = skip(dt, clock)
+      edges(dt, clock, night, eye)
       const springDistance = cascade(clock, night, eye)
       items.update(dt, clock, night)
       const splash = trip(clock, night)
       return {
         night,
-        event: splash ? { kind: 'water' } : undefined,
+        event: tap !== undefined ? { kind: 'skip', note: tap } : splash ? { kind: 'water' } : undefined,
         audio: {
           ...silentAudioFrame(night),
           fireDistance: eye.distanceTo(items.fire),

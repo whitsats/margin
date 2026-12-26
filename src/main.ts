@@ -266,7 +266,7 @@ function start() {
   }
 
   function lock() {
-    if (touch || document.pointerLockElement === canvas) return
+    if (touch || player.pastime || document.pointerLockElement === canvas) return
     const fallback = () => {
       if (!dragHint && isWalking()) announce('点击画面恢复鼠标视角，或按住鼠标拖动')
       dragHint = true
@@ -283,10 +283,17 @@ function start() {
   }
   const hud = () => {
     dismiss()
-    resetStick()
+    resetControls()
+    const pastime = player.pastime
+    if (pastime) unlock()
+    const hint = get('#pastime-hint')
+    hint.hidden = !pastime
+    hint.textContent = pastime?.hint ?? ''
+    get('#hud').classList.toggle('playing', !!pastime)
+    canvas.classList.toggle('playing', !!pastime && !photo)
     get('#hud').hidden = !isWalking() || photo
     get('#keys').hidden = telescope()
-    get('#stick').hidden = telescope()
+    get('#stick').hidden = telescope() || !!pastime
     get('#scope').hidden = !telescope()
     film.setActive(photo && isWalking())
     prompt()
@@ -333,8 +340,10 @@ function start() {
     announce(views[subjectIndex].name)
   }
   function leaveView() {
+    const relock = !!player.pastime
     player.stand()
     hud()
+    if (relock) lock()
   }
   // Escape can arrive as a key event, a browser unlock, or both in either
   // order. Dismiss only the top interaction, even when reading while seated.
@@ -461,7 +470,7 @@ function start() {
     if (code === 'KeyF') shoot()
     if (code === 'Space') player.jump()
     if (['KeyA', 'KeyW', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight'].includes(code)) {
-      if (player.mode === 'sit' && code.startsWith('Key')) player.stand()
+      if (player.mode === 'sit' && code.startsWith('Key')) leaveView()
       player.keys.add(code)
     }
   }
@@ -501,7 +510,9 @@ function start() {
   }
   get('#fold').onclick = () => show('walk')
 
-  const resetStick = controls(
+  const raycaster = new T.Raycaster()
+  const pointer = new T.Vector2()
+  const resetControls = controls(
     canvas,
     player,
     isWalking,
@@ -513,14 +524,28 @@ function start() {
     },
     zoom,
     shoot,
+    (phase, x, y) => {
+      const play = player.pastime
+      if (!play || photo) return false
+      if (motion?.active) return true
+      const rect = canvas.getBoundingClientRect()
+      pointer.set(((x - rect.left) / rect.width) * 2 - 1, 1 - ((y - rect.top) / rect.height) * 2)
+      raycaster.setFromCamera(pointer, camera)
+      const result = play.gesture(phase, raycaster.ray)
+      if (result?.sound) audio.play(result.sound)
+      if (result?.stamp && journal.record(result.stamp)) {
+        announce(`手记收录了「${stamps[result.stamp][1]}」`, 2500)
+      }
+      return true
+    },
   )
   document.addEventListener('pointerlockchange', () => {
     if (document.pointerLockElement === canvas) {
       if (resumeLook) dismiss()
       resumeLook = false
       interactionEscape = -Infinity
-      if (!isWalking() && screen !== 'note') unlock()
-    } else if (isWalking() || screen === 'note') {
+      if (player.pastime || (!isWalking() && screen !== 'note')) unlock()
+    } else if (!player.pastime && (isWalking() || screen === 'note')) {
       if (escapeInteraction()) {
         // A native Escape needs a fresh user gesture before re-locking.
         resumeLook = true
@@ -585,7 +610,11 @@ function start() {
     if (screen === 'intro') {
       activeScene.introCamera(camera, clock, reduced)
     } else {
-      const goal = telescope() ? scopeLens(scopeFov, camera.zoom) : photo ? filmFov : 67
+      // Keep the working surface within reach on a tall phone, and restore
+      // the usual walking/film lens as soon as the close-up ends.
+      const workWidth = player.pastime?.minAspect ?? 0.91
+      const workLens = Math.min(117, scopeLens(67, camera.zoom * Math.max(1, workWidth / camera.aspect)))
+      const goal = telescope() ? scopeLens(scopeFov, camera.zoom) : photo ? filmFov : player.pastime ? workLens : 67
       camera.fov = reduced ? goal : T.MathUtils.damp(camera.fov, goal, 14, dt)
       player.update(dt, clock)
       if (resting !== (player.mode === 'sit')) {

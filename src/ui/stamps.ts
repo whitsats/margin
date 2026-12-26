@@ -142,6 +142,27 @@ const snowman =
   line('M59 88l9-2', 2, milk) +
   dot(46, 82, 3, ink)
 const drawings: Record<Stamp, string> = {
+  skip:
+    gulls + path('#388998', 'M0 52Q35 48 100 53V100H0Z') +
+    repeat(3, i => place(`translate(${20 + 30 * i} ${76 - 8 * i})`,
+      line('M-14 0a14 3 0 1 0 28 0a14 3 0 1 0-28 0M-6-6l-5-7m10 6 -1-12m6 11 4-6', 2, milk))) +
+    line('M17 57q12-31 29-5M51 48q11-24 24-7', 1.6) + path(ink, 'M65 35l14-4 5 4-14 5Z'),
+  mist:
+    path('#97bac6', 'M13 13H87V85H13Z') + flakes +
+    line('M13 85V13H87V85ZM8 86h84M50 13v69', 5, '#79432f') +
+    line('M28 33q8-8 12 0m19 0q8-8 12 0M29 51Q49 78 71 51', 5, milk) +
+    dot(25, 46, 3, red) + dot(74, 46, 3, red),
+  sweep:
+    line('M74 9L40 61', 6, '#824125') +
+    path(gold, 'M39 44L57 55 45 91Q23 89 10 69Z') +
+    line('M31 52l22 14M36 47l20 12', 4, red) +
+    line('M33 58L17 74m21-13L26 81m18-17-9 21M49 67l-6 18', 1.7, '#975034') +
+    path(red, 'M68 76L53 66 64 65 63 52 73 60 82 47 83 62 94 62 78 76Z') + line('M77 62L65 86', 2),
+  bubbles:
+    place('translate(0 44) scale(.54)', mill) +
+    repeat(3, i => place(['translate(58 35)', 'translate(79 68) scale(.52)', 'translate(23 24) scale(.4)'][i],
+      dot(0, 0, 24, '#6bbac1') + line('M-24 0A24 24 0 0 1 24 0', 4, milk) +
+      line('M24 0A24 24 0 0 1-24 0', 4, '#ee9e84') + line('M-16 -5Q-15-12-6-16', 4, milk) + dot(12, 10, 3, gold))),
   boat:
     gulls +
     path(ink, 'M13 60L88 57 74 73H31Z') +

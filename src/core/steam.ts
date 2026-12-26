@@ -3,7 +3,7 @@ import { softDisc } from './halo'
 import type { Point } from './model'
 
 // All thin wisps share one point cloud, including their fade as they cool.
-export function steam(scene: T.Scene, sources: Point[], height = 0.29) {
+export function steam(scene: T.Object3D, sources: Point[], height = 0.29) {
   const n = 22
   const geometry = new T.BufferGeometry()
   const coords = new T.BufferAttribute(new Float32Array(n * sources.length * 3), 3)

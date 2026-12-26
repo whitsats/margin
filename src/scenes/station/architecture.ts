@@ -561,7 +561,22 @@ export function* buildStationArchitecture(scene: T.Scene, colliders: ColliderSet
     }
 
     // East wall facing platform (x = +2.45): doorway at local z ∈ [-0.7, +0.7].
-    m.box(cream, [2.45, 1.5, -1.85], [0.16, 3.0, 2.3])
+    // A single undivided pane between the stove and platform. Keep the sill
+    // above the exterior boards, and the lintel below the canopy bracket.
+    m.at([2.45, 0, -1.85], -Math.PI / 2, () => {
+      m.box(cream, [0, 0.55, 0], [2.3, 1.1, 0.16])
+      m.box(cream, [0, 2.59, 0], [2.3, 0.82, 0.16])
+      for (const s of [-1, 1]) {
+        m.box(cream, [s, 1.64, 0], [0.3, 1.08, 0.16])
+        m.box(timber, [0.88 * s, 1.64, 0], [0.1, 1.18, 0.24])
+        m.box(timber, [0, 1.64 + 0.56 * s, 0], [1.92, 0.10, 0.25])
+        m.box(pine, [0.827 * s, 1.64, 0.03], [0.024, 1.04, 0.06])
+        m.box(pine, [0, 1.64 + 0.505 * s, 0.03], [1.66, 0.025, 0.06])
+        for (const h of [1.08, 2.2]) m.rod(brass, [0.88 * s, h, 0.12], [0.88 * s, h, 0.132], 0.013)
+      }
+      m.box(oak, [0, 1.068, 0.075], [1.99, 0.064, 0.32])
+      m.box(snow, [0, 1.148, -0.085], [1.65, 0.046, 0.13])
+    })
     m.box(cream, [2.45, 1.5, 1.85], [0.16, 3.0, 2.3])
     m.box(cream, [2.45, 2.58, 0], [0.16, 0.84, 1.44])
     for (let p = 0; p < 4; p++) {

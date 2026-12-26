@@ -192,6 +192,8 @@ export function* plant(scene: T.Scene, blocks: Obstacle[], land: T.PlaneGeometry
       turn = rnd() * 6
     // Leave the vertical west wall clear of isolated protruding rocks.
     if (x < 0 && y > 2.4 && y < 22 && d < 4.2) continue
+    // Keep the first skip in open water even on a short, angled throw.
+    if (z > 73 && Math.abs(x - 12) < s + 1.25 + Math.max(0, z - 75) * 0.54) continue
     const b = cluster(x, z)
     b.stone(shade, [x, Math.max(-1, y - 0.6 * h), z], [s, h, s * 0.86], [0.08, turn, 0.09])
     if (x < 0 && s > 1.55 && y < 2.5) {

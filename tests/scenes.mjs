@@ -1,7 +1,7 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'vite'
-import { Scene, PerspectiveCamera, Raycaster, Vector3 } from 'three'
+import { Scene, PerspectiveCamera, Ray, Raycaster, Vector3 } from 'three'
 
 const server = await createServer({
   configFile: false,
@@ -60,11 +60,11 @@ const { LeafLayers } = await server.ssrLoadModule('/src/core/leafLayers.ts')
 const { ContactShadows, offsetPoint } = await server.ssrLoadModule('/src/core/shade.ts')
 const { disposeScene } = await server.ssrLoadModule('/src/core/dispose.ts')
 
-test('散步手记：四景各有五枚印章，只记初遇，重开和同时打开的手记能读到新发现', () => {
-  assert.equal(stampIds.length, 20)
+test('散步手记：四景各有六枚印章，只记初遇，重开和同时打开的手记能读到新发现', () => {
+  assert.equal(stampIds.length, 24)
   for (const scene of scenes) {
     const page = stampIds.filter(id => stamps[id][0] === scene.id)
-    assert.equal(page.length, 5)
+    assert.equal(page.length, 6)
     assert.equal(new Set(page.map(id => stamps[id][1])).size, page.length)
   }
   const saved = new Map()
@@ -1448,10 +1448,13 @@ function stroll(id, removed, check) {
   }
   function advance(seconds) {
     const n = Math.ceil(seconds * 10)
+    const events = []
     for (let i = 0; i < n; i++) {
       time += seconds / n
-      inst.update(seconds / n, time, eye)
+      const { event } = inst.update(seconds / n, time, eye)
+      if (event) events.push(event)
     }
+    return events
   }
   function object(name) {
     const mesh = scene.getObjectByName(name)
@@ -1469,7 +1472,7 @@ function stroll(id, removed, check) {
   const at = ([x, z], h) => [x, floor(x, z) + h, z]
   try {
     for (const name of removed) assert.equal(scene.getObjectByName(name), undefined, name)
-    check({ walk, advance, focus, at, object, canWalk, floor })
+    check({ walk, advance, focus, at, object, canWalk, floor, terrain: inst.terrain })
   } finally {
     inst.dispose()
     assert.equal(scene.children.length, 0, 'micro-interaction resources leaked in ' + id)
@@ -1626,4 +1629,316 @@ test('沿途细微景物 · 两丛蒲公英分批飘散且独立恢复，西坡�
     walk([0, -17.5], [5.6, -13.9])
     assert.ok(focus(flowers[1]))
   })
+})
+
+test('消磨时光 · 南湾扁石可从扇贝走到，蓄力跳得更远，退出取消未扔的石片', async () => {
+  const { skippingPoint } = await server.ssrLoadModule('/src/scenes/island/skipping.ts')
+  stroll('island', [], ({ walk, advance, focus, object, terrain }) => {
+    walk([13.5, 47.9], [13, 52], [9, 58], [9, 62], [10.5, 66], [12, 70], [12, 72.8])
+    const action = focus(skippingPoint.toArray()).use()
+    const { eye, rest, yaw, pitch } = action
+    const camera = new PerspectiveCamera()
+    const player = new Walker(camera, terrain, () => {})
+    assert.ok(player.visit({ x: 12, z: 72.8, lookAt: skippingPoint.toArray() }))
+    const origin = camera.position.clone()
+    player.pose('sit', eye, yaw, pitch, rest)
+    player.look(30, 10)
+    player.update(.1, 1)
+    assert.deepEqual(camera.position, eye)
+    assert.equal(player.yaw, yaw)
+    assert.equal(action.stamp, undefined)
+    const play = player.pastime
+    const flight = object('skipping-flight')
+    const rings = object('skipping-ripples')
+    const ray = new Ray(eye, new Vector3(0, -.3, 1).normalize())
+    const cast = holding => {
+      play.gesture('start', ray)
+      advance(holding)
+      assert.equal(play.gesture('end', ray).stamp, 'skip')
+      const events = advance(1.2)
+      assert.ok(rings.count > 0)
+      const first = rings.instanceMatrix.array[14]
+      const taps = [...events, ...advance(3.2)].filter(e => e.kind === 'skip')
+      assert.deepEqual(taps.map(e => e.note), taps.map((_, i) => i))
+      assert.equal(flight.visible, false)
+      return { first, taps: taps.length }
+    }
+    const small = cast(.08), big = cast(1.25)
+    assert.ok(small.taps >= 2 && small.taps < big.taps)
+    assert.ok(small.first > 77 && big.first > small.first)
+    play.gesture('start', ray)
+    player.stand()
+    assert.deepEqual(camera.position, origin)
+    assert.equal(play.gesture('end', ray), undefined)
+    assert.equal(advance(2).some(e => e.kind === 'skip'), false)
+  })
+})
+
+test('消磨时光 · 站台雾窗只在室内可画，快速划线连续，哈气与自然凝结均可复原', async () => {
+  const { windowPoint } = await server.ssrLoadModule('/src/scenes/station/mist.ts')
+  stroll('station', [], ({ walk, advance, focus, object }) => {
+    walk([-.8, -5.35], [-1.4, -5.35])
+    assert.doesNotMatch(focus(windowPoint.toArray())?.label ?? '', /雾窗/)
+    walk([-4, -3.5], [-4.1, -4.8])
+    const { eye, rest } = focus(windowPoint.toArray()).use()
+    const stroke = rest.pastime
+    const glass = object('platform-condensation')
+    const { data, width, height } = glass.material.uniforms.wiped.value.image
+    const ray = dz => new Ray(eye, new Vector3(1.03, 0, dz).normalize())
+    assert.equal(stroke.gesture('start', ray(2)), undefined)
+    stroke.cancel()
+    assert.ok(!data.some(Boolean))
+    assert.equal(stroke.gesture('start', ray(-.51)).stamp, 'mist')
+    stroke.gesture('end', ray(.51))
+    const center = (height / 2) * width + width / 2
+    assert.ok(data.slice(center - 145, center + 145).every(a => a === 255))
+    advance(5)
+    assert.ok(data[center] > 0 && data[center] < 255)
+    advance(14)
+    assert.ok(!data.some(Boolean))
+    stroke.gesture('start', ray(0))
+    stroke.gesture('end', ray(0))
+    assert.equal(rest.extra.use().sound.kind, 'mist')
+    advance(.8)
+    assert.ok(!data.some(Boolean))
+  })
+})
+
+test('消磨时光 · 山门扫帚沿整条拖动路径推叶，踢散后落回石路并归还扫帚', async () => {
+  const { broomPoint } = await server.ssrLoadModule('/src/scenes/courtyard/sweep.ts')
+  stroll('courtyard', [], ({ walk, advance, focus, object }) => {
+    walk([0, 25.4], [0, 21.5], [-1.1, 20.6])
+    const broom = object('bamboo-broom'), rack = broom.position.clone()
+    const { rest, eye } = focus(broomPoint.toArray()).use()
+    const leaves = object('swept-maples').instanceMatrix.array
+    const before = leaves.slice()
+    const ray = x => new Ray(eye, new Vector3(x, -1.68, -1.35).normalize())
+    const play = rest.pastime
+    // Missing the path above the horizon must not sweep from the previous stroke.
+    play.gesture('start', new Ray(eye, new Vector3(0, 0, -1)))
+    assert.equal(play.gesture('move', ray(1.26)), undefined)
+    play.gesture('end', ray(-1.26))
+    advance(.1)
+    assert.deepEqual(leaves, before)
+    assert.equal(play.gesture('start', ray(-1.26)), undefined)
+    assert.equal(play.gesture('move', ray(1.26)).stamp, 'sweep')
+    play.gesture('end', ray(1.26))
+    advance(.2)
+    const swept = leaves.slice()
+    assert.ok(swept.filter((v, i) => i % 16 === 12 && v > before[i] + .3).length > 10)
+    assert.equal(rest.extra.use().sound.kind, 'rustle')
+    advance(.5)
+    assert.ok(leaves.some((v, i) => i % 16 === 13 && v > swept[i] + .45))
+    advance(2)
+    assert.ok(leaves.every(Number.isFinite))
+    const settled = leaves.slice()
+    advance(1)
+    assert.deepEqual(leaves, settled)
+    rest.leave()
+    assert.deepEqual(broom.position, rack)
+  })
+})
+
+test('消磨时光 · 泡泡随按压变大，可点破，取消不放飞，飘远后自动回收', async () => {
+  const { bottlePoint } = await server.ssrLoadModule('/src/scenes/highland/bubbles.ts')
+  stroll('highland', [], ({ walk, advance, focus, object }) => {
+    walk([0, -27.5], [-.82, -28.5])
+    const bubbles = object('soap-bubbles').children
+    const wand = object('bubble-wand'), rack = wand.position.clone()
+    const { rest, eye } = focus(bottlePoint.toArray()).use()
+    const ray = new Ray(eye, new Vector3(0, 0, -1))
+    const play = rest.pastime
+    play.gesture('start', ray)
+    advance(.1)
+    const small = bubbles[0].scale.x
+    advance(1.2)
+    assert.ok(bubbles[0].scale.x > small * 2)
+    assert.equal(play.gesture('end', ray).stamp, 'bubbles')
+    const start = bubbles[0].position.clone()
+    advance(1)
+    assert.ok(bubbles[0].position.z < start.z && bubbles[0].position.y > start.y)
+    const hit = new Ray(eye, bubbles[0].position.clone().sub(eye).normalize())
+    assert.equal(play.gesture('start', hit).sound.kind, 'pop')
+    assert.equal(play.gesture('end', hit), undefined)
+    advance(.1)
+    assert.ok(object('bubble-drops').visible)
+    assert.ok(bubbles.every(b => !b.visible))
+    play.gesture('start', ray)
+    play.cancel()
+    assert.equal(play.gesture('end', ray), undefined)
+    assert.ok(bubbles.every(b => !b.visible))
+    play.gesture('start', ray)
+    play.gesture('end', ray)
+    rest.leave()
+    assert.deepEqual(wand.position, rack)
+    advance(15)
+    assert.ok(bubbles.every(b => !b.visible))
+  })
+})
+
+function checkTable(id, frame, { eye, rest }, { advance, canWalk, object }) {
+  assert.ok(canWalk(eye.x, eye.z), id + ' table viewpoint')
+  const { pastime: play, extra } = rest
+  const gesture = (phase, x, h, z) => {
+    const target = frame.localToWorld(new Vector3(x, h, z))
+    return play.gesture(phase, new Ray(eye, target.sub(eye).normalize()))
+  }
+  if (id === 'island') {
+    const boat = object('pond-sailer')
+    const water = object('tub-water').position.y
+    const before = boat.position.x
+    assert.equal(gesture('start', .53, water, .1).sound.kind, 'water')
+    advance(.5)
+    gesture('end', .53, water, .1)
+    assert.ok(boat.position.x > before + .25)
+    for (let i = 0; i < 20; i++) {
+      advance(.1)
+      assert.ok(Math.hypot(boat.position.x, boat.position.z) < .57, 'boat stays in the tub')
+    }
+    assert.match(extra.use().text, /海蓝/)
+  } else if (id === 'station') {
+    const village = object('winter-village')
+    const train = object('globe-train')
+    const flakes = object('globe-snow')
+    const glass = object('chalet-windows'), timber = object('chalet-timber')
+    function checkPanes() {
+      // Each pane should have a wooden frame directly behind it even while
+      // the globe is shaking and the village has been turned around.
+      frame.updateWorldMatrix(true, true)
+      const vertices = glass.geometry.attributes.position
+      for (const side of [-1, 1]) {
+        const inward = new Vector3(0, 0, -side).transformDirection(glass.matrixWorld)
+        const ray = new Raycaster(new Vector3(), inward, 0, .006)
+        let checked = 0
+        for (let i = 0; i < vertices.count; i++) {
+          if (side * vertices.getZ(i) < .088) continue
+          const corner = ray.ray.origin.fromBufferAttribute(vertices, i)
+          assert.ok(Math.abs(Math.abs(corner.x) - .062) < .03 && Math.abs(corner.y - .086) < .034)
+          glass.localToWorld(corner)
+          assert.ok(ray.intersectObject(timber).length > 0, 'glass must meet the frame')
+          checked++
+        }
+        assert.ok(checked > 0)
+      }
+    }
+    checkPanes()
+    const t = train.rotation.y
+    assert.equal(gesture('start', -.25, 1.19, 0).sound.kind, 'snow')
+    gesture('move', 0, 1.19, 0)
+    gesture('end', .25, 1.19, 0)
+    advance(.2)
+    assert.ok(flakes.visible && train.rotation.y !== t && village.rotation.y > 1)
+    checkPanes()
+    extra.use()
+    advance(1)
+    assert.ok(glass.material.emissiveIntensity < .01)
+    extra.use()
+    advance(7)
+    assert.ok(glass.material.emissiveIntensity > 1 && !flakes.visible)
+    checkPanes()
+  } else if (id === 'courtyard') {
+    const sand = object('raked-sand')
+    const heights = sand.material.map.image.data
+    const rake = object('garden-rake'), rack = rake.position.clone()
+    const stroke = (phase, x, z) => gesture(phase, x, sand.position.y, z)
+    const start = heights.slice()
+    stroke('start', -.54, .23)
+    stroke('move', -.12, .23)
+    stroke('end', .15, .23)
+    assert.ok(heights.some((v, i) => v !== start[i]))
+    stroke('start', -.365, -.096)
+    assert.ok(rake.position.y > sand.position.y + .2, 'rake clears the rock')
+    const beforeRock = heights.slice()
+    stroke('move', -.355, -.089)
+    assert.deepEqual(heights, beforeRock, 'lifted teeth should leave the sand untouched')
+    stroke('move', 1, .7)
+    assert.ok(rake.position.x + Math.abs(Math.cos(rake.rotation.y)) * .102 < .72)
+    assert.ok(rake.position.z + Math.abs(Math.sin(rake.rotation.y)) * .102 < .495)
+    play.cancel()
+    extra.use()
+    advance(1)
+    assert.ok(heights.every(v => v === 128))
+    assert.deepEqual(rake.position, rack)
+  } else {
+    const flight = object('paper-flight').children
+    const stack = object('paper-stack').children
+    gesture('start', .1, 1.69, 0)
+    advance(.7)
+    play.cancel()
+    assert.equal(gesture('end', .1, 1.69, 0), undefined)
+    assert.ok(flight.every(p => !p.visible))
+    extra.use()
+    assert.ok(stack[1].visible && !stack[0].visible)
+    gesture('start', .1, 1.69, 0)
+    advance(.9)
+    assert.equal(gesture('end', .1, 1.69, 0).sound.kind, 'rustle')
+    advance(.5)
+    assert.ok(flight[0].visible && flight[0].position.z < -2)
+    assert.equal(flight[0].geometry, stack[1].geometry)
+    advance(11)
+    assert.ok(flight.every(p => !p.visible))
+  }
+  play.cancel()
+  rest.leave?.()
+}
+
+test('远郊 · 十六条小路沿途可走，歇脚、叠石、风物和四处手作可重复', async () => {
+  const { routes } = await server.ssrLoadModule('/src/scenes/edges/routes.ts')
+  for (const { id } of scenes) {
+    stroll(id, [], ({ walk, focus, object, advance, canWalk }) => {
+      const wild = object('meadow-lights')
+      assert.ok(wild.geometry.attributes.position.count >= 8 * 14)
+      for (const [kind, route] of Object.entries(routes[id])) {
+        const frame = object('edge-' + kind)
+        object('trail-' + kind)
+        const positions = []
+        const end = route.length - 2.22
+        for (let d = 0; d <= end; d += .22) {
+          const { x, z } = route.at(d)
+          assert.ok(canWalk(x, z), id + '/' + kind + ' blocked at ' + [x, z])
+          positions.push([x, z])
+        }
+        const { x, z } = route.at(end)
+        walk(...positions, [x, z])
+        const { position } = frame
+        const height = kind === 'wind' ? 1.65 : kind === 'shelter' ? 1 : .64
+        const at = () => focus([position.x, position.y + height, position.z])
+        assert.ok(at(), id + '/' + kind)
+        const action = at().use()
+        if (kind === 'craft') {
+          checkTable(id, frame, action, { advance, canWalk, object })
+          const again = at().use()
+          assert.equal(again.rest.pastime.hint, action.rest.pastime.hint)
+          again.rest.pastime.cancel()
+          again.rest.leave?.()
+        } else if (kind === 'shelter') {
+          assert.equal(action.kind, 'sit')
+          const { read } = action.rest.reading
+          const first = read()
+          assert.notEqual(first, read())
+          assert.equal(first, read())
+        } else if (kind === 'wind') {
+          assert.equal(action.kind, 'toast')
+          advance(.2)
+          if (id === 'highland') assert.ok(object('windsock-rope').scale.y > 1.06)
+          advance(.65)
+          if (id === 'highland') assert.equal(object('windsock-rope').scale.y, 1)
+          assert.ok(at().use().sound)
+        } else {
+          const pile = frame.children.filter(c => c.isMesh).slice(-5)
+          const homes = pile.map(c => c.position.clone())
+          for (let n = 0; n < 4; n++) at().use()
+          advance(1)
+          assert.match(at().label, /拆开/)
+          for (let j = 1; j < pile.length; j++) assert.ok(pile[j].position.y > pile[j-1].position.y)
+          if (id === 'station') assert.ok(pile.at(-1).material.emissiveIntensity > .4)
+          at().use()
+          advance(1.3)
+          if (id === 'station') assert.ok(pile.every(piece => piece.material.emissiveIntensity < .001))
+          pile.forEach((c, i) => assert.deepEqual(c.position, homes[i]))
+        }
+        walk(...positions.reverse())
+      }
+    })
+  }
 })

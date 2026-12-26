@@ -19,6 +19,8 @@ import { buildMill, wheelPoint } from './wheel'
 import { buildSwing, swingPoint } from './swing'
 import { buildCourtyardPuddle } from './puddle'
 import { buildLeafHollows } from './hollows'
+import { buildSweeping } from './sweep'
+import { buildEdges } from '../edges'
 import { bambooWalk, westWalk } from '../walks'
 import {
   floor,
@@ -94,6 +96,10 @@ function* buildCourtyardScene(scene: T.Scene): Generator<void, SceneInstance & {
   const updatePuddle = buildCourtyardPuddle(scene, colliders, interactions)
   yield
   const liftLeaves = buildLeafHollows(scene, colliders, interactions)
+  const sweep = buildSweeping(scene, interactions)
+  const edges = yield* buildEdges(scene, 'courtyard', ground, interactions, (x, z, r) =>
+    colliders.circle(x, z, r),
+  )
   for (const [x, z] of arch.pillars) interactions.pillar(x, z, 4.28, 7.58, 0.155)
   for (const [x, z] of arch.lanternPositions) {
     interactions.add({
@@ -205,6 +211,8 @@ function* buildCourtyardScene(scene: T.Scene): Generator<void, SceneInstance & {
       const swingState = updateSwing(dt, clock, night, lanternsLit, eye)
       updatePuddle(dt, clock)
       liftLeaves(dt)
+      sweep(dt)
+      edges(dt, clock, night, eye)
       arch.update(dt, clock, night, lanternsLit)
       return {
         night,

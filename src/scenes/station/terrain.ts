@@ -11,6 +11,7 @@ import type { Surface } from '../../core/scene'
 import { Batch, clamp, mix, random, smooth, type XYZ } from '../../core/shapes'
 import { buildSpruceTree } from '../../core/trees'
 import { eastWalk } from '../walks'
+import { routes } from '../edges/routes'
 import { powderMaterial, WinterCell } from './powder'
 import { railAxis } from './runningGear'
 
@@ -313,8 +314,10 @@ export function* makeStationTerrain(scene: T.Scene, colliders: ColliderSet) {
     // Leave the post shelter & east warming hut clear of low boughs without reseeding the forest.
     if (Math.hypot(x + 17.6, z - 2.25) < 3.6) z -= 4.5
     if (Math.hypot(x - 25.4, z + 13.2) < 5.8) z -= 6.5
-    const y = ground(x, z)
     const close = Math.hypot(x, z) < 48
+    // The snow-laden branches extend well past the trunk colliders.
+    if (routes.station.craft.near(x, z, 3.4)) z += 3.5 + Math.sin(x)
+    const y = ground(x, z)
     shadeFoot(g, x, z, 2.6, 0.32)
     colliders.circle(x, z, 0.45)
     buildSpruceTree(cluster(x, z), x, y, z, 5.4 + rand() * 6.8, rand, true, close)

@@ -7,6 +7,8 @@ import { InteractionList } from '../../core/interact'
 import { deskActions } from '../../core/desk'
 import { eyeHeight, staged, silentAudioFrame, type Action, type SceneDescriptor, type SceneInstance } from '../../core/scene'
 import { buildStationArchitecture, doorHinge, guestDesk, notebookPos, radioPos, stationSeats, stovePos } from './architecture'
+import { buildMistedWindow } from './mist'
+import { buildEdges } from '../edges'
 import {
   floor,
   ground,
@@ -103,6 +105,10 @@ function* buildStationScene(scene: T.Scene): Generator<void, SceneInstance & {
   const updateRoast = buildRoast(scene, colliders, interactions)
   yield
   const updateLog = buildSnowLog(scene, colliders, interactions)
+  const fogWindow = buildMistedWindow(scene, interactions)
+  const edges = yield* buildEdges(scene, 'station', ground, interactions, (x, z, r) =>
+    colliders.circle(x, z, r),
+  )
 
   interactions.add(
     {
@@ -206,6 +212,8 @@ function* buildStationScene(scene: T.Scene): Generator<void, SceneInstance & {
       updateSnowman(dt, night)
       updatePost(night)
       updateLog(dt)
+      fogWindow(dt, night, stoveLit)
+      edges(dt, clock, night, eye)
       const roastDistance = updateRoast(dt, clock, night, eye)
       updateStarlight(dt, clock, eye, night)
       arch.door.rotation.y += (doorAngle - arch.door.rotation.y) * (1 - Math.exp(-8 * dt))

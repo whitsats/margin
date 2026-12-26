@@ -193,8 +193,8 @@
 }
 #imprints {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 4%;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 3%;
   padding-top: min(3vh, 24px);
   border-top: 1px solid var(--rule);
 }

@@ -43,6 +43,7 @@ export class Walker {
   }
 
   look(dx: number, dy: number) {
+    if (this.pastime) return
     const sensitivity = this.mode === 'telescope' ? 0.00069 : 0.0021
     this.yaw -= dx * sensitivity
     this.pitch = T.MathUtils.clamp(this.pitch - dy * sensitivity, this.seated ? -0.68 : -1.49, 1.49)
@@ -118,7 +119,12 @@ export class Walker {
     return this.rest?.extra
   }
 
+  get pastime() {
+    return this.rest?.pastime
+  }
+
   private releaseSpot() {
+    this.pastime?.cancel()
     this.rest?.leave?.()
     this.rest = undefined
   }
@@ -234,7 +240,7 @@ export class Walker {
     } else {
       if (this.rest?.advance) this.yaw += this.rest.advance(this.motion?.travelTime(dt) ?? dt, time, this.fixedEye)
       eye.copy(this.fixedEye)
-      if (this.mode === 'sit') eye.y += Math.sin(time * 1.35) * 0.012
+      if (this.mode === 'sit' && !this.pastime) eye.y += Math.sin(time * 1.35) * 0.012
       if (this.seated) {
         // Lean forward as the bottom ray approaches the occupied cushion.
         // Keep the same clearance with a wide film lens and on narrow screens.

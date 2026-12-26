@@ -1,5 +1,7 @@
 import { flights } from '../../core/birds'
 import { withinTerrain } from '../../core/extent'
+import { buildBubbles } from './bubbles'
+import { buildEdges } from '../edges'
 import * as T from 'three'
 import { createAtmosphere } from '../../core/atmosphere'
 import { ColliderSet } from '../../core/craft'
@@ -89,6 +91,10 @@ function* buildHighlandScene(scene: T.Scene): Generator<void, SceneInstance & {
   const interactions = new InteractionList()
   yield
   const animatePicnic = yield* buildPicnic(scene, colliders, interactions)
+  const driftBubbles = buildBubbles(scene, interactions, sky.sunDir, sky.horizon)
+  const edges = yield* buildEdges(scene, 'highland', ground, interactions, (x, z, r) =>
+    colliders.circle(x, z, r),
+  )
   yield
   const spin = buildPinwheels(scene, colliders, interactions)
   yield
@@ -236,6 +242,8 @@ function* buildHighlandScene(scene: T.Scene): Generator<void, SceneInstance & {
       meadow.update(clock, eye)
       clouds.update()
       animatePicnic(dt, clock)
+      driftBubbles(dt, clock)
+      edges(dt, clock, night, eye)
       spin(dt, clock)
       playMarimba(dt, clock)
       updateDandelions(dt, clock)

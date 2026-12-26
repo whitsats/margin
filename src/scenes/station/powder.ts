@@ -3,6 +3,7 @@ import { FoliageCell } from '../../core/foliage'
 import { random, smooth, type XYZ } from '../../core/shapes'
 import { groundMaterial } from '../../core/soil'
 import { mailWalk } from '../walks'
+import { routes } from '../edges/routes'
 
 // One metre of the collision grid spans 64 texels here. Keep the relief in the
 // material so tiny impressions can cross triangles without changing foot height.
@@ -14,25 +15,26 @@ export function powderMaterial(
   yaw: number,
 ) {
   const pixels = 64,
-    span = 30,
-    n = pixels * span
-  const data = new Uint8Array(n * n).fill(227)
+    west = -46,
+    width = (6 - west) * pixels,
+    height = 30 * pixels
+  const data = new Uint8Array(width * height).fill(227)
   const rand = random(500)
   function stamp(x: number, z: number, w: number, h: number, a: number, depth: number, rim = 0) {
-    const cx = (x + 24) * pixels - 0.5,
+    const cx = (x - west) * pixels - 0.5,
       cz = z * pixels - 0.5
     const radius = Math.ceil(Math.max(w, h) * pixels * 1.6)
     const cos = Math.cos(a),
       sin = Math.sin(a)
-    for (let j = Math.max(1, Math.floor(cz - radius)); j <= Math.min(n - 2, cz + radius); j++) {
-      for (let i = Math.max(1, Math.floor(cx - radius)); i <= Math.min(n - 2, cx + radius); i++) {
+    for (let j = Math.max(1, Math.floor(cz - radius)); j <= Math.min(height - 2, cz + radius); j++) {
+      for (let i = Math.max(1, Math.floor(cx - radius)); i <= Math.min(width - 2, cx + radius); i++) {
         const dx = i - cx,
           dz = j - cz
         const u = (dx * cos - dz * sin) / (pixels * w),
           v = (dx * sin + dz * cos) / (pixels * h)
         const d = u * u + v * v
         if (d > 2.5) continue
-        const k = i + j * n
+        const k = i + j * width
         const lip = smooth(0.48, 0, Math.abs(d - 1.32))
         data[k] = T.MathUtils.clamp(data[k] - depth * smooth(1.4, 0.18, d) + rim * lip, 0, 255)
       }
@@ -77,6 +79,15 @@ export function powderMaterial(
     side = -side
   }
 
+  // The shorter uphill stride branches off the mail walk and stops in
+  // front of the globe. Fade the first steps into the existing prints.
+  const hill = routes.station.craft
+  for (let d = 1.55; d < hill.length - 0.86; d += 0.48 + 0.046 * Math.sin(d * 2)) {
+    const { x, z, yaw } = hill.at(d, side * 0.128 + 0.083 * Math.sin(d))
+    boot(x, z, yaw + side * 0.16, (121 + 24 * Math.cos(d * 4)) * smooth(1.55, 3, d))
+    side = -side
+  }
+
   // Contact darkening around the snowballs, shovel and lantern stump.
   const near = (x: number, z: number): [number, number] => [
     origin[0] + x * Math.cos(yaw) + z * Math.sin(yaw),
@@ -100,7 +111,7 @@ export function powderMaterial(
     }
   }
 
-  const relief = new T.DataTexture(data, n, n, T.RedFormat)
+  const relief = new T.DataTexture(data, width, height, T.RedFormat)
   relief.magFilter = T.LinearFilter
   relief.minFilter = T.LinearMipmapLinearFilter
   relief.generateMipmaps = true
@@ -109,8 +120,8 @@ export function powderMaterial(
   const pos = g.attributes.position
   const uv = new Float32Array(pos.count * 2)
   for (let i = 0; i < pos.count; i++) {
-    uv[2 * i] = (pos.getX(i) + 24) / span
-    uv[2 * i + 1] = pos.getZ(i) / span
+    uv[2 * i] = ((pos.getX(i) - west) * pixels) / width
+    uv[2 * i + 1] = (pos.getZ(i) * pixels) / height
   }
   g.setAttribute('uv1', new T.BufferAttribute(uv, 2))
   const material = groundMaterial(g, 'station', mask)
