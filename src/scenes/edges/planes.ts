@@ -41,19 +41,55 @@ function writingDesk(site: Site) {
   })
   for (let i = 0; i < 3; i++)
     m.box(papers[i].border, [0.461, 0.922 + i * 0.008, -0.157], [0.252, 0.007, 0.245], [0, i * 0.17 - 0.1, 0])
+  // Turned brass paperweight holding the stacked letter sheets against the ridge wind.
+  m.lathe(
+    brass,
+    [0.44, 0.942, -0.16],
+    [
+      [0.036, 0],
+      [0.038, 0.012],
+      [0.032, 0.02],
+      [0.012, 0.028],
+      [0.016, 0.04],
+      [0, 0.044],
+    ],
+    18,
+  )
   // The pennants mark the launch point from up the path.
   const h = site.foot(0.956, -0.14, 0.2, 0.2)
-  m.rod(bark, [0.956, h - 0.05, -0.14], [0.956, 2.07, -0.14], 0.037, 0.023, 10)
-  m.lump(brass, [0.956, 2.1, -0.14], [0.044, 0.046, 0.044], undefined, 2)
+  m.rod(bark, [0.956, h - 0.05, -0.14], [0.956, 2.07, -0.14], 0.037, 0.023, 12)
+  m.lathe(
+    brass,
+    [0.956, 2.055, -0.14],
+    [
+      [0.026, 0],
+      [0.038, 0.02],
+      [0.034, 0.05],
+      [0.014, 0.078],
+      [0, 0.09],
+    ],
+    16,
+  )
   for (let i = 0; i < 3; i++)
     for (const dy of [0, -0.174])
       m.tube(brass, [0.956, 2.036 - 0.23 * i + dy, -0.14], 0.033, 0.033, 0.022, 12)
   m.mount(site.frame)
   const pennants = new Model(true)
+  const baseCol = new T.Color(),
+    foldCol = new T.Color(),
+    tint = new T.Color()
   for (let i = 0; i < 3; i++) {
     const y = -0.23 * i
-    const tip: Point = [0.45 - 0.048 * i, y - 0.095, 0.076]
-    pennants.face(papers[i].border, [0, y, 0], [0, y - 0.174, 0], tip)
+    const length = 0.46 - 0.048 * i
+    baseCol.set(papers[i].border)
+    foldCol.copy(baseCol).multiplyScalar(0.84)
+    pennants.patch(10, 3, (u, v) => {
+      const taper = 1 - u * 0.9
+      const py = y - 0.087 - u * 0.022 + (v - 0.5) * 0.174 * taper
+      const pz = u * (0.055 * Math.sin(u * 4.5 + i * 1.6) + 0.048 * u)
+      tint.copy(baseCol).lerp(foldCol, 0.35 * (0.5 + 0.5 * Math.sin(u * 4.5 + i * 1.6)))
+      return [[u * length, py, pz], tint]
+    })
   }
   const streamer = pennants.build(
     site.frame,

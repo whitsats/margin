@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { snowPillow } from '../../core/botany'
 import type { ColliderSet } from '../../core/craft'
 import { haloDots } from '../../core/halo'
 import type { InteractionList } from '../../core/interact'
@@ -27,14 +28,37 @@ export function buildPost(scene: T.Scene, colliders: ColliderSet, interactions: 
     lights = new Model(true)
   const halos: number[] = []
   const lamp = (x: number, y: number, z: number) => {
-    m.tube(iron, [x, y - 0.167, z], 0.148, 0.129, 0.068)
-    lights.tube(0xffc16e, [x, y, z], 0.121, 0.105, 0.28)
-    for (const dx of [-0.079, 0.079])
-      for (const dz of [-0.079, 0.079]) {
-        m.rod(iron, [x + dx, y - 0.15, z + dz], [x + dx, y + 0.15, z + dz], 0.011)
+    m.lathe(
+      iron,
+      [x, y - 0.19, z],
+      [
+        [0.135, 0],
+        [0.148, 0.024],
+        [0.118, 0.054],
+        [0.128, 0.07],
+      ],
+      16,
+    )
+    m.tube(brass, [x, y - 0.128, z], 0.124, 0.124, 0.012, 16)
+    lights.tube(0xffc16e, [x, y, z], 0.112, 0.102, 0.26, 16)
+    for (const dx of [-0.082, 0.082])
+      for (const dz of [-0.082, 0.082]) {
+        m.rod(iron, [x + dx, y - 0.14, z + dz], [x + dx, y + 0.15, z + dz], 0.01, 0.01, 6)
       }
-    m.tube(iron, [x, y + 0.19, z], 0.055, 0.184, 0.118)
-    m.lump(snow, [x, y + 0.214, z], [0.165, 0.072, 0.174], undefined, 1)
+    m.lathe(
+      iron,
+      [x, y + 0.135, z],
+      [
+        [0.186, 0],
+        [0.174, 0.022],
+        [0.108, 0.068],
+        [0.052, 0.112],
+        [0.022, 0.134],
+        [0, 0.14],
+      ],
+      16,
+    )
+    snowPillow(m, [x, y + 0.222, z], [0.16, 0.062, 0.168])
     halos.push(x, y, z + 0.12)
   }
   // Short lamps mark the bend round the end of the rail fence.
@@ -47,9 +71,10 @@ export function buildPost(scene: T.Scene, colliders: ColliderSet, interactions: 
   ]) {
     const { x, z } = mailWalk.at(d, offset),
       y = ground(x, z)
-    m.tube(oak, [x, y + h / 2 - 0.14, z], 0.093, 0.129, h + 0.1)
+    m.tube(oak, [x, y + h / 2 - 0.14, z], 0.093, 0.129, h + 0.1, 14)
+    m.tube(iron, [x, y + h - 0.11, z], 0.1, 0.102, 0.03, 14)
     lamp(x, y + h + 0.1, z)
-    m.lump(snow, [x, y, z], [0.31, 0.14, 0.28], undefined, 1)
+    snowPillow(m, [x, y + 0.01, z], [0.3, 0.11, 0.27])
     shade.add([x, y, z], 0.36, 0.29, 0.43, 0, true, ground)
     colliders.circle(x, z, 0.36)
   }
@@ -65,6 +90,7 @@ export function buildPost(scene: T.Scene, colliders: ColliderSet, interactions: 
       for (const z of [-0.48, 0.48]) m.box(oak, [s * 0.5, 2.31, z], [1.114, 0.103, 0.094], [0, 0, slope])
     }
     m.box(oak, [0, 2.11, -0.2], [1.88, 0.124, 0.135])
+    m.rod(snow, [0, 2.74, -0.61], [0, 2.74, 0.61], 0.095, 0.095, 10)
     m.rod(iron, [0.76, 2.11, 0], [0.76, 1.93, 0], 0.018)
     // Spun enamel body, brass bands, projecting letter slot and collection door.
     m.lathe(

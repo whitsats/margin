@@ -360,8 +360,8 @@ export class FoliageCell extends Batch {
     }
   }
 
-  finish(scene: T.Scene, wood: T.Material, leaves: T.Material) {
-    this.build(scene, true, wood)
+  finish(scene: T.Scene, wood: T.Material, leaves: T.Material, cast = true) {
+    this.build(scene, cast, wood)
     if (!this.indices.length) return
     const g = new T.BufferGeometry()
     g.setAttribute('position', new T.Float32BufferAttribute(this.xyz, 3))
@@ -370,7 +370,8 @@ export class FoliageCell extends Batch {
     g.setAttribute('uv', new T.Float32BufferAttribute(this.uv, 2))
     g.setIndex(this.indices)
     const mesh = new T.Mesh(g, leaves)
-    mesh.castShadow = mesh.receiveShadow = true
+    mesh.castShadow = cast
+    mesh.receiveShadow = true
     scene.add(mesh)
     this.xyz.length = this.directions.length = this.shades.length = this.uv.length = this.indices.length = 0
   }

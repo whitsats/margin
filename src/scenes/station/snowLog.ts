@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { addWinterberryTwig, winterBarkWoods, winterBerryGlaze } from '../../core/botany'
 import type { ColliderSet } from '../../core/craft'
 import type { InteractionList } from '../../core/interact'
 import { bark, type Point } from '../../core/model'
@@ -31,9 +32,36 @@ function pinecone(m: CraftModel, pos: Point, angle: number) {
   })
 }
 
+function makeWinterberryShrub(seed: number) {
+  const shrub = new CraftModel({ woods: winterBarkWoods, glaze: winterBerryGlaze })
+  const rng = random(seed)
+  // Four asymmetrically arching woody stems rise from a clustered root crown.
+  const stems = 4
+  const a0 = rng() * Math.PI * 2
+  for (let i = 0; i < stems; i++) {
+    const a = a0 + i * 2.399 + (rng() - 0.5) * 0.42
+    const spread = 0.24 + rng() * 0.34
+    const rise = 0.58 + rng() * 0.46
+    const offset = 0.025 + rng() * 0.035
+    addWinterberryTwig(
+      shrub,
+      [Math.cos(a) * offset, -0.05, Math.sin(a) * offset],
+      Math.cos(a) * spread,
+      rise,
+      Math.sin(a) * spread,
+      rng,
+      { dense: i < 2, snowCap: i % 2 === 0, leaves: true, baseRadius: 0.011 + rng() * 0.004 },
+    )
+  }
+  const holder = new T.Group()
+  const built = shrub.mount(holder, false)
+  return { geometry: built.geometry, material: built.material }
+}
+
 function winterberries(scene: T.Scene, colliders: ColliderSet) {
-  const twigs = new CraftModel({ woods: new Set([bark]), glaze: new Set([0xe84b2c]) })
+  const drifts = new CraftModel({ woods: new Set() })
   const rng = random(832)
+  const sites: [number, number, number, number][] = []
   // A few twigs at the edge of the post shelter, taller bunches beyond
   // the boulder. The same plant recurs on sheltered banks across the valley.
   for (const [cx, cz, h] of [
@@ -55,43 +83,42 @@ function winterberries(scene: T.Scene, colliders: ColliderSet) {
   ]) {
     if (colliders.hits(cx, cz)) continue
     const base = ground(cx, cz)
-    // A low drift hugs the slope at the roots, even across a terrain triangle.
-    twigs.patch(
-      18,
-      5,
+    sites.push([cx, base, cz, h])
+    // A low snow drift hugs the slope at the roots, even across a terrain triangle.
+    drifts.patch(
+      14,
+      4,
       (u, v) => {
         const a = u * Math.PI * 2,
-          r = h * (1 - v) * (0.54 + 0.051 * Math.sin(3 * a))
+          r = h * (1 - v) * (0.48 + 0.055 * Math.sin(3 * a))
         const px = cx + r * Math.sin(a),
-          pz = cz + 0.7 * r * Math.cos(a)
-        const rise = h * (0.14 * Math.sin(1.76 * v) - 0.038)
+          pz = cz + 0.72 * r * Math.cos(a)
+        const rise = h * (0.125 * Math.sin(1.76 * v) - 0.032)
         return [[px, ground(px, pz) + rise, pz], snow]
       },
       true,
     )
-    for (let i = 0; i < 7; i++) {
-      const a = 2.4 * i,
-        reach = h * (0.25 + rng() * 0.56)
-      const dx = reach * Math.sin(a),
-        dz = reach * Math.cos(a)
-      const height = h * (0.47 + rng() * 0.65)
-      const elbow: Point = [cx + dx * 0.42, base + height * 0.52, cz + dz * 0.42]
-      twigs.rod(bark, [cx, base - 0.04, cz], elbow, 0.024, 0.014, 5)
-      for (const s of [-1, 1]) {
-        const tip: Point = [cx + dx + s * 0.098, base + height + s * 0.08, cz + dz - s * 0.073]
-        twigs.rod(0x794937, elbow, tip, 0.013, 0.005, 5)
-        if (s < 0 && i % 2) continue
-        for (let k = 0; k < 4; k++) {
-          const b = 2.4 * k
-          const fruit: Point = [tip[0] + 0.034 * Math.sin(b), tip[1] - k * 0.02, tip[2] + 0.034 * Math.cos(b)]
-          twigs.rod(0x794937, tip, fruit, 0.006, 0.004, 3)
-          twigs.lump(k % 2 ? 0xe84b2c : 0xb3261b, fruit, [0.028, 0.031, 0.028], undefined, 1)
-        }
-        if (i % 3 === 0) twigs.lump(snow, [tip[0], tip[1] + 0.016, tip[2]], [0.061, 0.024, 0.062], undefined, 1)
-      }
-    }
   }
-  twigs.mount(scene, false).name = 'winter-berries'
+  drifts.mount(scene, false).name = 'winter-berry-drifts'
+  if (!sites.length) return
+  const variants = [makeWinterberryShrub(8321), makeWinterberryShrub(8329)]
+  const pose = new T.Object3D()
+  for (let v = 0; v < variants.length; v++) {
+    const picked = sites.filter((_, idx) => idx % 2 === v)
+    if (!picked.length) continue
+    const inst = new T.InstancedMesh(variants[v].geometry, variants[v].material, picked.length)
+    inst.name = v === 0 ? 'winter-berries' : 'winter-berries-alt'
+    inst.receiveShadow = true
+    picked.forEach(([cx, base, cz, h], idx) => {
+      pose.position.set(cx, base, cz)
+      pose.rotation.set((rng() - 0.5) * 0.08, rng() * Math.PI * 2, (rng() - 0.5) * 0.08)
+      pose.scale.set(h * (0.94 + rng() * 0.14), h, h * (0.94 + rng() * 0.14))
+      pose.updateMatrix()
+      inst.setMatrixAt(idx, pose.matrix)
+    })
+    inst.computeBoundingSphere()
+    scene.add(inst)
+  }
 }
 
 export function buildSnowLog(scene: T.Scene, colliders: ColliderSet, interactions: InteractionList) {

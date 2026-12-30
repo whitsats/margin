@@ -19,6 +19,8 @@ const cube = new T.BoxGeometry()
 const poly = new T.DodecahedronGeometry(1)
 const rock = new T.IcosahedronGeometry(1, 0)
 const rounded = new T.IcosahedronGeometry(1, 1)
+const berrySphere = new T.SphereGeometry(1, 7, 4)
+const smoothSphere = new T.SphereGeometry(1, 9, 6)
 const cyl = new Map<string, T.CylinderGeometry>()
 const point = new T.Vector3(),
   mat = new T.Matrix4(),
@@ -31,6 +33,23 @@ const up = new T.Vector3(0, 1, 0),
 const normalMatrix = new T.Matrix3(),
   normal = new T.Vector3(),
   edge = new T.Vector3()
+
+let sharedSmoothMat: T.MeshLambertMaterial | undefined
+let sharedFlatMat: T.MeshLambertMaterial | undefined
+function defaultBatchMaterial(smooth: boolean) {
+  if (smooth) {
+    if (!sharedSmoothMat) {
+      sharedSmoothMat = new T.MeshLambertMaterial({ vertexColors: true, flatShading: false })
+      sharedSmoothMat.userData.shared = true
+    }
+    return sharedSmoothMat
+  }
+  if (!sharedFlatMat) {
+    sharedFlatMat = new T.MeshLambertMaterial({ vertexColors: true, flatShading: true })
+    sharedFlatMat.userData.shared = true
+  }
+  return sharedFlatMat
+}
 
 /** Static low-poly primitives baked into one vertex-coloured draw per batch. */
 export class Batch {
@@ -78,6 +97,9 @@ export class Batch {
   }
   lump(c: T.ColorRepresentation, p: XYZ, s: XYZ, r: XYZ = [0, 0, 0], detail = 0, shade = 0.24) {
     this.put([rock, poly, rounded][detail], c, p, s, r, shade)
+  }
+  bead(c: T.ColorRepresentation, p: XYZ, s: XYZ, r: XYZ = [0, 0, 0], detail = 0, shade = 0.14) {
+    this.put(detail ? smoothSphere : berrySphere, c, p, s, r, shade)
   }
   tube(
     c: T.ColorRepresentation,
@@ -140,7 +162,7 @@ export class Batch {
   build(
     parent: T.Object3D,
     cast = true,
-    material: T.Material = new T.MeshLambertMaterial({ vertexColors: true, flatShading: !this.smoothNormals }),
+    material: T.Material = defaultBatchMaterial(this.smoothNormals),
   ) {
     const mesh = new T.Mesh(this.toGeometry(), material)
     mesh.castShadow = cast

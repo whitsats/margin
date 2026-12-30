@@ -1,7 +1,10 @@
 import * as T from 'three'
-import { Model, type Point } from '../../core/model'
+import { snowPillow } from '../../core/botany'
 import { haloDots } from '../../core/halo'
-import { smooth } from '../../core/shapes'
+import { Model, type Point } from '../../core/model'
+import { random, smooth } from '../../core/shapes'
+import { CraftModel } from '../../core/surface'
+import { addScallopShell } from '../island/bottle'
 import type { Site, Tick } from './site'
 
 const stones = {
@@ -31,73 +34,160 @@ export function buildStones(site: Site): Tick {
   const { place, frame } = site
   const { colors, label, end } = stones[place]
   const snow = place === 'station',
-    tea = place === 'courtyard'
-  const m = new Model(true)
+    tea = place === 'courtyard',
+    sea = place === 'island'
+  const stoneSet = new Set([...colors, 0x696859, 0x45463e])
+  const rng = random(421 + place.length * 37)
+
+  const base = new CraftModel({
+    woods: new Set(),
+    stones: snow ? new Set([0x6c7c8d]) : stoneSet,
+    glaze: snow ? new Set(colors) : new Set(),
+  })
   const floor = site.foot(0, 0, 0.98, 0.87)
-  m.lump(colors[0], [0, floor - 0.13, 0], [0.89, 0.425, 0.8], [0.03, 0.67, 0.04], 2)
+  // Sculpted weathered plinth boulder with flattened balancing table on top.
+  base.lump(snow ? 0x6c7c8d : colors[0], [0, floor - 0.13, 0], [0.89, 0.425, 0.8], [0.03, 0.67, 0.04], 2)
+  if (snow) snowPillow(base, [0, floor + 0.19, 0], [0.78, 0.095, 0.72], [0.02, 0.4, 0.02])
+  else if (tea) base.bead(0x6b7c39, [0.42, floor + 0.15, 0.28], [0.22, 0.055, 0.17], [0.08, 0.6, 0.04], 1, 0.12)
+  else if (place === 'highland')
+    base.bead(0x7c8a47, [-0.36, floor + 0.16, 0.24], [0.2, 0.045, 0.15], [0.06, 1.1, 0.05], 1, 0.12)
+
+  // Varied natural scatter stones framing the cairn.
   for (let j = 0; j < 13; j++) {
-    const x = 1.4 * Math.sin(j * 2.4),
-      z = 0.94 * Math.cos(j * 2.4) - 0.39
-    const y = site.foot(x, z, 0.24)
-    m.lump(colors[j % 4], [x, y, z], [0.24, 0.11, 0.15], [0.15, j, 0.14], 1)
+    const a = j * 2.4 + (rng() - 0.5) * 0.28
+    const dist = 0.98 + rng() * 0.52
+    const x = dist * Math.sin(a) * 1.15,
+      z = dist * Math.cos(a) * 0.86 - 0.34
+    const y = site.foot(x, z, 0.2)
+    const sx = 0.12 + rng() * 0.16
+    const sy = sx * (0.36 + rng() * 0.22)
+    const sz = sx * (0.62 + rng() * 0.34)
+    base.lump(colors[j % 4], [x, y, z], [sx, sy, sz], [0.12 * rng(), a, 0.12 * rng()], 2)
+    if (snow && sx > 0.2) snowPillow(base, [x, y + sy * 0.75, z], [sx * 0.72, sy * 0.34, sz * 0.66], [0, a, 0])
   }
-  m.build(frame)
+  base.mount(frame)
+
   let top = 0.25
   const pieces = Array.from({ length: 5 }, (_, i) => {
-    const stone = new Model(true)
     const w = 0.337 - 0.044 * i
     const c = colors[(i + 1) % 4]
     let height = 0.165 - 0.012 * i
-    if (tea) {
-      height = 0.285 - i * 0.012
-      stone.lathe(
-        c,
-        [0, 0, 0],
-        [
-          [w * 0.5, 0],
-          [w * 0.51, height * 0.52],
-          [w * 1.3, height * 0.58],
-          [w * 1.32, height * 0.73],
-          [w * 0.41, height],
-          [0, height],
-        ],
-        6,
-      )
-      if (i === 4) stone.lump(0x77715e, [0, height + 0.05, 0], [0.068, 0.127, 0.068], undefined, 1)
-    } else if (snow) {
+    let mesh: T.Mesh
+    let ice: T.MeshLambertMaterial | undefined
+
+    if (snow) {
+      // Chiseled crystalline ice block with beveled facets & frosted snow pillow on top.
       height = 0.227
-      stone.lathe(
+      const block = new Model(true)
+      block.lathe(
         c,
         [0, 0, 0],
         [
-          [w * 0.91, 0],
-          [w, 0.041],
-          [w * 0.97, 0.177],
-          [w * 0.8, height],
-          [0, height],
+          [w * 0.86, 0],
+          [w * 0.99, 0.028],
+          [w * 1.02, 0.056],
+          [w * 0.98, 0.168],
+          [w * 0.88, 0.204],
+          [w * 0.76, height],
+          [w * 0.44, height - 0.018],
+          [0, height - 0.022],
         ],
-        9,
+        8,
       )
-      stone.lump(0xf3fcff, [0, 0.211, 0], [w * 0.83, 0.05, w * 0.83], undefined, 2)
+      // Delicate chiseled frost ridge ring & sculpted snow cushion.
+      block.tube(0xdbf2fb, [0, 0.046, 0], w * 1.01, w * 0.99, 0.018, 8)
+      block.bead(0xf3fcff, [0, 0.214, 0], [w * 0.76, 0.036, w * 0.76], undefined, 1, 0.08)
+      ice = new T.MeshLambertMaterial({ vertexColors: true, emissive: 0xffb968, emissiveIntensity: 0 })
+      mesh = block.build(frame, true, ice)
     } else {
-      stone.lump(c, [0, height * 0.5, 0], [w, height * 0.56, w * 0.77], [0.041, i * 1.293, 0.047], 2)
-      if (i === 4 && place === 'island') {
-        for (let j = -6; j <= 6; j++) {
-          const a = j * 0.148
-          stone.rod(
-            0xffe1c3,
-            [0, height, 0.057],
-            [0.124 * Math.sin(a), height + 0.068 * Math.cos(a), -0.068 * Math.cos(a)],
-            0.005,
-            0.014,
+      const stone = new CraftModel({ woods: new Set(), stones: stoneSet, glaze: new Set([0xf2d9c6]) })
+      if (tea) {
+        // Carved granite pagoda tier with upturned eave, mossy patina & lotus finial on top.
+        height = 0.285 - i * 0.012
+        if (i === 4) {
+          // Lantern firebox chamber with 4 stone corner pillars & dark inner recess before the final roof.
+          stone.lathe(
+            c,
+            [0, 0, 0],
+            [
+              [w * 0.62, 0],
+              [w * 0.66, 0.036],
+              [w * 0.56, 0.048],
+              [0, 0.048],
+            ],
+            6,
           )
+          stone.tube(0x45463e, [0, 0.095, 0], w * 0.36, w * 0.36, 0.095, 6)
+          for (let p = 0; p < 4; p++) {
+            const pa = (p * Math.PI) / 2 + Math.PI / 4
+            stone.rod(
+              c,
+              [Math.cos(pa) * w * 0.48, 0.045, Math.sin(pa) * w * 0.48],
+              [Math.cos(pa) * w * 0.48, 0.145, Math.sin(pa) * w * 0.48],
+              0.022,
+              0.02,
+              6,
+            )
+          }
+          stone.lathe(
+            c,
+            [0, 0.142, 0],
+            [
+              [w * 0.58, 0],
+              [w * 1.38, 0.028],
+              [w * 1.44, 0.052],
+              [w * 0.94, 0.088],
+              [w * 0.42, height - 0.142],
+              [0, height - 0.142],
+            ],
+            6,
+          )
+          // Turned lotus-bud finial (宝珠).
+          stone.lathe(
+            0x696859,
+            [0, height, 0],
+            [
+              [w * 0.38, 0],
+              [w * 0.46, 0.022],
+              [w * 0.24, 0.038],
+              [w * 0.36, 0.072],
+              [w * 0.26, 0.115],
+              [w * 0.08, 0.148],
+              [0, 0.16],
+            ],
+            12,
+          )
+        } else {
+          stone.lathe(
+            c,
+            [0, 0, 0],
+            [
+              [w * 0.54, 0],
+              [w * 0.58, 0.026],
+              [w * 0.5, height * 0.5],
+              [w * 1.24, height * 0.56],
+              [w * 1.34, height * 0.65],
+              [w * 1.26, height * 0.74],
+              [w * 0.74, height * 0.89],
+              [w * 0.42, height],
+              [0, height],
+            ],
+            6,
+          )
+          stone.bead(0x6b7c39, [w * 0.62, height * 0.77, w * 0.32], [w * 0.26, 0.016, w * 0.22], [0, i * 1.7, 0], 0, 0.1)
+        }
+      } else {
+        // Smooth water-worn beach cobble or layered alpine granite slab.
+        stone.lump(c, [0, height * 0.5, 0], [w, height * 0.54, w * (sea ? 0.81 : 0.76)], [0.035, i * 1.293, 0.04], 2)
+        if (!sea && i % 2 === 0) {
+          stone.bead(0x7c8a47, [w * 0.28, height * 0.94, -w * 0.14], [w * 0.3, 0.014, w * 0.24], [0, i * 2, 0], 0, 0.1)
+        }
+        if (i === 4 && sea) {
+          addScallopShell(stone, [0, height * 0.96, -0.055], 0.12, 1.05)
         }
       }
+      mesh = stone.mount(frame, true)
     }
-    const ice = snow
-      ? new T.MeshLambertMaterial({ vertexColors: true, emissive: 0xffb968, emissiveIntensity: 0 })
-      : undefined
-    const mesh = stone.build(frame, true, ice)
     const u = (i % 2 ? 1 : -1) * (1.02 + 0.07 * Math.cos(i * 3)),
       v = 0.78 - 0.714 * Math.floor(i / 2)
     const home: Point = [u, site.floor(u, v) - 0.017, v]

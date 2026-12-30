@@ -55,7 +55,7 @@ export function makeShoot(template: Spray | 'sprig') {
     const arch = w * (fir ? 0.29 : 0.22)
     sample(
       2,
-      small || slender || fir ? 2 : 3,
+      2,
       tile[kind],
       (u, t) => {
         const folded = bow * 4 * t * (1 - t) - arch * Math.abs(u) * (0.34 + t * 0.66) + u * curl * (t - 0.26)
@@ -137,8 +137,8 @@ export function makeShoot(template: Spray | 'sprig') {
         const pad = (0.074 + rnd() * 0.047) * (1 - 0.34 * t)
         const cross = new T.Vector3(dir.z, 0, -dir.x).normalize()
         sample(
-          7,
-          7,
+          4,
+          4,
           solid,
           (u, s) => {
             const h = Math.sin(s * Math.PI)
@@ -159,8 +159,8 @@ export function makeShoot(template: Spray | 'sprig') {
     }
     if (snowy) {
       sample(
-        8,
-        13,
+        5,
+        9,
         solid,
         (u, t) => {
           const p = stem(t)

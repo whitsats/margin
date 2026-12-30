@@ -1,8 +1,9 @@
 import * as T from 'three'
 import type { InteractionList } from '../../core/interact'
-import { Model, bark, pine } from '../../core/model'
+import { bark, brass, pine } from '../../core/model'
 import type { Pastime } from '../../core/scene'
 import { random } from '../../core/shapes'
+import { CraftModel } from '../../core/surface'
 import { buildMapleLeafGeo } from './maple'
 import { ground, pathX } from './terrain'
 
@@ -14,21 +15,38 @@ const rackY = ground(rackX, rackZ)
 export const broomPoint = new T.Vector3(rackX, rackY + 0.63, rackZ)
 
 function bambooBroom(scene: T.Scene) {
-  const stand = new Model()
+  const stand = new CraftModel({ woods: new Set([bark, pine]), stones: new Set([0x686a5a]) })
   stand.at([rackX, rackY, rackZ], 0, () => {
-    stand.lump(0x686a5a, [0.16, 0.045, -0.12], [0.22, 0.14, 0.21], undefined, 1)
-    stand.rod(bark, [0.16, 0, -0.12], [0.16, 0.96, -0.12], 0.037)
-    stand.rod(bark, [0.16, 0.88, -0.12], [0.16, 0.91, 0.08], 0.027)
-    stand.rod(bark, [0.16, 0.91, 0.08], [0.16, 0.98, 0.08], 0.021)
+    stand.lump(0x686a5a, [0.16, 0.045, -0.12], [0.22, 0.14, 0.21], undefined, 2)
+    stand.bead(0x6f803c, [0.24, 0.11, -0.06], [0.09, 0.025, 0.08], undefined, 0, 0.12)
+    stand.rod(bark, [0.16, 0, -0.12], [0.16, 0.96, -0.12], 0.037, 0.032, 12)
+    stand.tube(brass, [0.16, 0.955, -0.12], 0.034, 0.034, 0.018, 12)
+    stand.rod(bark, [0.16, 0.88, -0.12], [0.16, 0.91, 0.08], 0.026, 0.022, 10)
+    stand.rod(bark, [0.16, 0.91, 0.08], [0.16, 0.98, 0.08], 0.021, 0.016, 10)
+    stand.curve(
+      0x8b3a24,
+      [
+        [0.125, 0.86, -0.12],
+        [0.16, 0.91, -0.085],
+        [0.195, 0.86, -0.12],
+        [0.16, 0.84, -0.155],
+      ],
+      0.008,
+      14,
+      true,
+    )
   })
-  stand.build(scene)
-  const m = new Model(true)
+  stand.mount(scene)
+  const m = new CraftModel({
+    woods: new Set([0xa08543, 0x705633, pine, 0xc6974f, 0xddb367, 0x96562b, 0xcc9847]),
+    weaves: new Set([0x813526, 0x902d1e, 0xe2aa52]),
+  })
   const rng = random(919)
-  m.rod(0xa08543, [0, 0.29, 0], [0, 1.55, 0], 0.026, 0.019, 12)
+  m.rod(0xa08543, [0, 0.29, 0], [0, 1.55, 0], 0.026, 0.019, 14)
   for (let i = 0; i < 5; i++) {
     const y = 0.43 + 0.23 * i
-    m.tube(0x705633, [0, y, 0], 0.028, 0.027, 0.016, 12)
-    m.tube(pine, [0, y + 0.009, 0], 0.027, 0.026, 0.007, 12)
+    m.tube(0x705633, [0, y, 0], 0.028, 0.027, 0.016, 14)
+    m.tube(pine, [0, y + 0.009, 0], 0.027, 0.026, 0.007, 14)
   }
   m.curve(
     0x813526,
@@ -40,19 +58,48 @@ function bambooBroom(scene: T.Scene) {
       [0, 1.52, 0],
     ],
     0.006,
+    18,
   )
-  for (let i = 0; i < 96; i++) {
-    const u = i / 48 - 1,
-      d = (rng() - 0.5) * 0.06
+  // Gently curved natural bamboo twigs fanning out from the wrapped collar.
+  for (let i = 0; i < 72; i++) {
+    const u = i / 36 - 1,
+      d = (rng() - 0.5) * 0.056
     const hue = [0xc6974f, 0xddb367, 0x96562b, 0xcc9847][i % 4]
-    m.rod(hue, [u * 0.215, 0.018 * rng() + u * u * 0.022, d], [u * 0.021, 0.36, d * 0.5], 0.005, 0.009)
+    const bot: [number, number, number] = [u * 0.22, 0.016 * rng() + u * u * 0.024, d]
+    const mid: [number, number, number] = [u * 0.105, 0.205, d * 0.72 + Math.sin(i) * 0.006]
+    const top: [number, number, number] = [u * 0.022, 0.365, d * 0.48]
+    m.rod(hue, bot, mid, 0.0046, 0.0068, 5)
+    m.rod(hue, mid, top, 0.0068, 0.0085, 5)
   }
-  for (const y of [0.17, 0.205, 0.295, 0.32]) {
-    const w = 0.232 - y * 0.57
-    m.box(0x902d1e, [0, y, 0], [w * 2, 0.017, 0.065])
-    for (let i = -2; i <= 2; i++) m.box(0xe2aa52, [i * w * 0.4, y, 0], [0.007, 0.019, 0.068])
+  // Curved braided crimson & rattan binding loops hugging the tapered twig bundle.
+  for (const [y, col, thick] of [
+    [0.17, 0x902d1e, 0.009],
+    [0.195, 0xe2aa52, 0.007],
+    [0.292, 0x902d1e, 0.009],
+    [0.316, 0xe2aa52, 0.0075],
+  ] as const) {
+    const w = 0.226 - y * 0.56
+    const d = 0.036 - y * 0.022
+    m.curve(
+      col,
+      [
+        [-w, y, 0],
+        [-w * 0.6, y, d],
+        [w * 0.6, y, d],
+        [w, y, 0],
+        [w * 0.6, y, -d],
+        [-w * 0.6, y, -d],
+      ],
+      thick,
+      20,
+      true,
+    )
+    for (let i = -2; i <= 2; i++) {
+      const px = i * w * 0.36
+      m.rod(0xe2aa52, [px, y - 0.012, -d], [px, y + 0.012, d], 0.004, 0.004, 4)
+    }
   }
-  const broom = m.build(scene, false)
+  const broom = m.mount(scene, false)
   broom.name = 'bamboo-broom'
   return broom
 }

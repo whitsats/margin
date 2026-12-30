@@ -1,8 +1,8 @@
 import * as T from 'three'
 import type { ColliderSet } from '../../core/craft'
 import type { InteractionList } from '../../core/interact'
+import { archedLeaf } from '../../core/botany'
 import { oak, pine, bark, brass, iron, type Point } from '../../core/model'
-import { leaf } from '../../core/props'
 import { ContactShadows } from '../../core/shade'
 import { random } from '../../core/shapes'
 import { CraftModel } from '../../core/surface'
@@ -76,15 +76,16 @@ export function buildMill(scene: T.Scene, colliders: ColliderSet, interactions: 
     stone,
   )
   m.lump(0x438786, [0, water - 0.015, 0], [1.19, 0.018, 0.68], undefined, 2, 0.14)
-  for (let i = 0; i < 33; i++) {
+  for (let i = 0; i < 28; i++) {
     const a = rnd() * Math.PI * 2,
-      radius = 0.055 + 0.13 * rnd()
-    m.lump(
+      radius = 0.048 + 0.115 * rnd()
+    m.bead(
       i % 3 === 0 ? 0x517439 : 0x778837,
-      [1.31 * Math.sin(a), 0.463, 0.726 * Math.cos(a)],
-      [radius, 0.049, radius * 0.7],
-      undefined,
-      1,
+      [1.31 * Math.sin(a), 0.468, 0.726 * Math.cos(a)],
+      [radius, 0.036 + 0.018 * rnd(), radius * 0.72],
+      [0, a, 0],
+      0,
+      0.12,
     )
   }
   for (const s of [-1, 1]) {
@@ -106,8 +107,16 @@ export function buildMill(scene: T.Scene, colliders: ColliderSet, interactions: 
   for (const s of [-1, 1]) {
     const root: Point = [s * 1.57, s * 0.23, 0.493]
     m.stone(stone, root, [0.47, 0.27, 0.41], 0.55)
-    for (let i = 0; i < 21; i++)
-      leaf(m, i % 3 === 0 ? 0x809440 : 0x4b7638, root, rnd() * 6, 0.29 + rnd() * 0.4, 0.32 + rnd() * 0.36, 0.053)
+    for (let i = 0; i < 16; i++)
+      archedLeaf(
+        m,
+        i % 3 === 0 ? 0x809440 : 0x4b7638,
+        root,
+        rnd() * 6.28,
+        0.28 + rnd() * 0.38,
+        0.28 + rnd() * 0.32,
+        0.042,
+      )
     colliders.circle(x + root[0], z + root[2], 0.56)
   }
   colliders.box(x - 0.11, z, 1.47, 0.7)

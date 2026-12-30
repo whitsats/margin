@@ -795,24 +795,28 @@ export function buildRoast(scene: T.Scene, colliders: ColliderSet, interactions:
     brazierHalo.material.opacity = (0.2 + 0.24 * night + 0.28 * stoke) * flicker
     coalMat.color.setRGB(1 + stoke * 0.25, 0.88 + stoke * 0.22, 0.8)
     lightMat.color.setScalar(0.75 + 0.45 * night)
-    hutSteam(time, true)
-
-    for (let i = 0; i < sparks.count; i++) {
-      const speed = 0.36 + 0.24 * (i % 4) + stoke * 0.45
-      const t = (time * speed + i * 0.173) % 1
-      const angle = i * 2.4 + time * 1.4
-      const rad = 0.08 + 0.19 * t
-      dummy.position.set(
-        brazierWorld[0] + Math.cos(angle) * rad,
-        brazierWorld[1] + 0.05 + t * (0.65 + stoke * 0.55),
-        brazierWorld[2] + Math.sin(angle) * rad,
-      )
-      const s = Math.sin(t * Math.PI) * (0.65 + stoke * 0.75)
-      dummy.scale.setScalar(s)
-      dummy.updateMatrix()
-      sparks.setMatrixAt(i, dummy.matrix)
+    const dist = eye.distanceTo(fireOrigin)
+    const near = dist < 38
+    hutSteam(time, near)
+    sparks.visible = near
+    if (near) {
+      for (let i = 0; i < sparks.count; i++) {
+        const speed = 0.36 + 0.24 * (i % 4) + stoke * 0.45
+        const t = (time * speed + i * 0.173) % 1
+        const angle = i * 2.4 + time * 1.4
+        const rad = 0.08 + 0.19 * t
+        dummy.position.set(
+          brazierWorld[0] + Math.cos(angle) * rad,
+          brazierWorld[1] + 0.05 + t * (0.65 + stoke * 0.55),
+          brazierWorld[2] + Math.sin(angle) * rad,
+        )
+        const s = Math.sin(t * Math.PI) * (0.65 + stoke * 0.75)
+        dummy.scale.setScalar(s)
+        dummy.updateMatrix()
+        sparks.setMatrixAt(i, dummy.matrix)
+      }
+      sparks.instanceMatrix.needsUpdate = true
     }
-    sparks.instanceMatrix.needsUpdate = true
-    return eye.distanceTo(fireOrigin)
+    return dist
   }
 }

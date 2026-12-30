@@ -100,9 +100,8 @@ export function buildEasel(scene: T.Scene, blocks: Obstacle[], interactions: Int
       m.lump(i % 2 ? coral : sea, [end[0] + i * 0.01, end[1] + 0.064, end[2]], [0.014, 0.035, 0.014], undefined, 1)
     }
   })
-  const mesh = m.mount(scene)
+  const mesh = m.mount(scene, true, true)
   mesh.name = 'hillside-studio'
-  mesh.material.side = T.DoubleSide
   shade.add(base, 0.79, 0.56, 0.48, yaw, true, ground)
   shade.mount(scene, 'studio-shadows')
   const paintings = (['harbour', 'cape', 'peaks'] as const).map((kind) =>

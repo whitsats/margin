@@ -3,6 +3,7 @@ import * as T from 'three'
 import { createAtmosphere } from '../../core/atmosphere'
 import { ColliderSet } from '../../core/craft'
 import { disposeScene } from '../../core/dispose'
+import { poolPointLights } from '../../core/lightPool'
 import { InteractionList } from '../../core/interact'
 import { deskActions } from '../../core/desk'
 import { eyeHeight, staged, silentAudioFrame, type Action, type SceneDescriptor, type SceneInstance } from '../../core/scene'
@@ -109,6 +110,7 @@ function* buildStationScene(scene: T.Scene): Generator<void, SceneInstance & {
   const edges = yield* buildEdges(scene, 'station', ground, interactions, (x, z, r) =>
     colliders.circle(x, z, r),
   )
+  const lightPool = poolPointLights(scene, 6)
 
   interactions.add(
     {
@@ -223,6 +225,7 @@ function* buildStationScene(scene: T.Scene): Generator<void, SceneInstance & {
       terrainRes.update(clock)
       arch.update(dt, clock, night, stoveLit, trainState.warning, sky.hour)
       snow(clock, eye, night, trainState.centerZ)
+      lightPool.update(eye)
       return {
         night,
         dynamicShadows: trainState.moving && trainState.proximity > 0,
@@ -240,6 +243,7 @@ function* buildStationScene(scene: T.Scene): Generator<void, SceneInstance & {
       }
     },
     dispose() {
+      lightPool.dispose()
       delete scene.userData.tunnel
       disposeScene(scene, terrainRes.extras)
     },

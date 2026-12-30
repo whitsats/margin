@@ -98,8 +98,23 @@ function chalet(diorama: T.Group) {
   }
   model.box(bark, [0.067, 0.234, -0.04], [0.038, 0.093, 0.043])
   model.box(snow, [0.067, 0.281, -0.04], [0.045, 0.012, 0.052])
+  // Ridge beam & scalloped timber fascia trim under the snowy eaves.
+  model.box(bark, [0, 0.251, 0], [0.264, 0.014, 0.016])
+  model.box(snow, [0, 0.262, 0], [0.262, 0.011, 0.022])
+  // Front door with tiny winter evergreen wreath & red bow.
   model.box(0x204f52, [0, 0.053, 0.08], [0.049, 0.112, 0.011])
-  model.lump(brass, [0.013, 0.064, 0.089], [0.004, 0.004, 0.004])
+  model.bead(brass, [0.013, 0.064, 0.089], [0.004, 0.004, 0.004], undefined, 0, 0.08)
+  model.curve(
+    0x275d49,
+    Array.from({ length: 10 }, (_, k) => {
+      const a = (k * Math.PI) / 5
+      return [Math.sin(a) * 0.013, 0.082 + Math.cos(a) * 0.013, 0.088]
+    }),
+    0.0038,
+    14,
+    true,
+  )
+  model.bead(0xc83226, [0, 0.095, 0.091], [0.0045, 0.0035, 0.0035], undefined, 0, 0.08)
   model.box(snow, [0, 0.008, 0.097], [0.069, 0.017, 0.046])
   const wood = new T.MeshLambertMaterial({ vertexColors: true, emissive: 0x482311, emissiveIntensity: 0 })
   model.build(house, false, wood).name = 'chalet-timber'
@@ -108,25 +123,77 @@ function chalet(diorama: T.Group) {
   return { material, wood }
 }
 
+/** Miniature handcrafted spruce with drooping radial bough fronds & soft snow tufts (no geometric cones). */
+function miniSpruce(model: Model, x: number, z: number, h: number, seed: number) {
+  const rng = random(seed)
+  model.rod(bark, [x, -0.236, z], [x, -0.23 + h * 0.88, z], h * 0.046, h * 0.01, 7)
+  const whorls = 5
+  const a0 = rng() * Math.PI * 2
+  const greens = [0x1c4b44, 0x245c52, 0x2d6859]
+  for (let w = 0; w < whorls; w++) {
+    const f = w / (whorls - 1)
+    const wy = -0.228 + h * (0.24 + f * 0.6)
+    const spread = h * (0.285 * (1 - f * 0.68) + 0.035)
+    const droop = spread * (0.28 + (1 - f) * 0.14)
+    const boughs = w === whorls - 1 ? 5 : 7
+    model.bead(greens[0], [x, wy - droop * 0.12, z], [spread * 0.48, h * 0.075, spread * 0.48], undefined, 0, 0.22)
+    for (let j = 0; j < boughs; j++) {
+      const a = a0 + (j * Math.PI * 2) / boughs + w * 0.72 + (rng() - 0.5) * 0.22
+      const len = spread * (0.86 + rng() * 0.26)
+      const width = len * 0.44
+      const cos = Math.cos(a),
+        sin = Math.sin(a)
+      const px = -sin,
+        pz = cos
+      const root: Point = [x, wy + h * 0.025, z]
+      const mid: Point = [x + cos * len * 0.54, wy - droop * 0.24, z + sin * len * 0.54]
+      const tip: Point = [x + cos * len, wy - droop * (0.84 + rng() * 0.25), z + sin * len]
+      const left: Point = [mid[0] + px * width, mid[1] - droop * 0.18, mid[2] + pz * width]
+      const right: Point = [mid[0] - px * width, mid[1] - droop * 0.18, mid[2] - pz * width]
+      const ridge: Point = [mid[0], mid[1] + h * (0.042 - f * 0.012), mid[2]]
+      const belly: Point = [mid[0], mid[1] - h * 0.026, mid[2]]
+      const topC = greens[(w + j) % greens.length]
+      const botC = greens[0]
+      model.face(topC, root, left, ridge)
+      model.face(topC, root, ridge, right)
+      model.face(topC, ridge, left, tip)
+      model.face(topC, ridge, tip, right)
+      model.face(botC, root, belly, left)
+      model.face(botC, root, right, belly)
+      model.face(botC, belly, tip, left)
+      model.face(botC, belly, right, tip)
+      // Soft rounded snow tuft clinging along each drooping bough.
+      const lift = h * (0.026 + (1 - f) * 0.012)
+      model.bead(
+        snow,
+        [mid[0] + cos * len * 0.08, ridge[1] + lift * 0.45, mid[2] + sin * len * 0.08],
+        [width * 0.72, lift * 0.95, len * 0.42],
+        [0.24, Math.atan2(cos, sin), 0],
+        0,
+        0.1,
+      )
+    }
+  }
+  // Feathered top leader tuft with a soft snow crown instead of a needle-sharp cone tip.
+  model.bead(greens[2], [x, -0.228 + h * 0.92, z], [h * 0.068, h * 0.11, h * 0.068], undefined, 0, 0.2)
+  model.bead(snow, [x, -0.228 + h * 0.975, z], [h * 0.056, h * 0.068, h * 0.056], undefined, 0, 0.1)
+}
+
 function village(diorama: T.Group) {
   const { material, wood } = chalet(diorama)
   const model = new Model(true)
   model.tube(snow, [0, -0.255, 0], 0.336, 0.304, 0.054, 60)
   model.lump(snow, [0, -0.228, -0.047], [0.227, 0.058, 0.19], undefined, 2)
-  for (const [x, z, h] of [
-    [0.184, -0.033, 0.294],
-    [-0.19, -0.061, 0.23],
-    [0.14, -0.153, 0.18],
-    [-0.128, 0.074, 0.148],
-    [0.126, 0.107, 0.164],
-  ]) {
-    model.rod(bark, [x, -0.235, z], [x, -0.09, z], 0.012, 0.007)
-    for (let j = 0; j < 4; j++) {
-      const y = -0.224 + h * (0.31 + 0.151 * j),
-        w = h * (0.223 - j * 0.035)
-      model.tube(0x205953, [x, y, z], 0.002, w, h * 0.406, 10)
-      model.tube(snow, [x, y + h * 0.055, z], 0.002, w * 0.92, h * 0.383, 10)
-    }
+  for (const [idx, [x, z, h]] of (
+    [
+      [0.184, -0.033, 0.294],
+      [-0.19, -0.061, 0.23],
+      [0.14, -0.153, 0.18],
+      [-0.128, 0.074, 0.148],
+      [0.126, 0.107, 0.164],
+    ] as const
+  ).entries()) {
+    miniSpruce(model, x, z, h, 911 + idx * 37)
   }
   for (const r of [0.26, 0.286])
     model.lathe(

@@ -84,8 +84,21 @@ function* assembleTrain(scene: T.Scene) {
   const lit = lights.build(group, false, new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false }))
   lit.name = 'carriage-lamps'
   const surfaces = new Set<T.Material>()
+  const cloned = new Map<T.Material, T.Material>()
   group.traverse((obj) => {
-    if (obj instanceof T.Mesh && !obj.material.isShaderMaterial) surfaces.add(obj.material)
+    if (obj instanceof T.Mesh && !obj.material.isShaderMaterial) {
+      let mat = obj.material as T.Material
+      if (mat.userData?.shared) {
+        let copy = cloned.get(mat)
+        if (!copy) {
+          copy = mat.clone()
+          copy.userData = { ...copy.userData, shared: false }
+          cloned.set(mat, copy)
+        }
+        obj.material = mat = copy
+      }
+      surfaces.add(mat)
+    }
   })
   surfaces.forEach(tunnelShade)
   const headHalos = haloDots([-0.804, 1.252, frontZ + 0.207, 0.804, 1.252, frontZ + 0.207], 2.25, 0xffe4a0)

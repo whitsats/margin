@@ -74,6 +74,62 @@ export interface SurfacePalette {
   glaze?: Set<number>
 }
 
+let sharedCraftMat: T.MeshLambertMaterial | undefined
+let sharedCraftDoubleMat: T.MeshLambertMaterial | undefined
+function getCraftMaterial(doubleSide = false) {
+  if (!doubleSide && sharedCraftMat) return sharedCraftMat
+  if (doubleSide && sharedCraftDoubleMat) return sharedCraftDoubleMat
+  const material = new T.MeshLambertMaterial({
+    vertexColors: true,
+    side: doubleSide ? T.DoubleSide : T.FrontSide,
+  })
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      'attribute vec3 pieceSpace; attribute float pieceKind; varying float vFinish; varying vec3 vPiece;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvPiece=pieceSpace;vFinish=pieceKind;',
+      )
+    shader.fragmentShader =
+      craftSurfaceShader +
+      shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        '#include <color_fragment>\n diffuseColor.rgb *= finishTone();',
+      )
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `vec3 eyeDir = normalize(vViewPosition);
+        vec3 refl = inverseTransformDirection(reflect(-eyeDir, normal),viewMatrix);
+        float edge = 1. - clamp(dot(normal,eyeDir),0.,1.);
+        float gleam = pow(max(0.,dot(refl, normalize(vec3(-.56,.68,.46)))),28.);
+        float skyHue = smoothstep(-.2,.8,refl.y);
+        float energy = clamp(.19 + dot(outgoingLight,vec3(.38,.74,.32)),.22,1.);
+        if(vFinish > 6.5){
+          float horizon = smoothstep(-.15,.11,refl.y);
+          float strip = 1.-smoothstep(.015,.126,abs(refl.y-.23));
+          vec3 sky = mix(vec3(.13,.095,.052),vec3(.48,.68,.87),horizon);
+          vec3 reflection = sky*(.41+.32*skyHue) + vec3(1.,.88,.67)*(.36*strip+gleam*1.4);
+          if(vFinish < 7.5){
+            outgoingLight *= .68 + .34*horizon;
+            outgoingLight += energy*vec3(1.,.68,.31)*reflection*(.53+.44*edge);
+          }else if(vFinish < 8.5){
+            outgoingLight += energy*(.13+.33*edge*edge)*reflection;
+          }else{
+            outgoingLight += energy*(.13+.13*edge)*reflection;
+          }
+        }else if(vFinish > .5 && vFinish < 3.5){
+          outgoingLight += energy*vec3(.052,.034,.021)*(edge*edge*skyHue+.62*gleam);
+        }
+        #include <opaque_fragment>`,
+    )
+  }
+  material.customProgramCacheKey = () => (doubleSide ? 'craft-surface-v3-double' : 'craft-surface-v3')
+  material.userData.shared = true
+  if (doubleSide) sharedCraftDoubleMat = material
+  else sharedCraftMat = material
+  return material
+}
+
 /**
  * Single-draw architectural batch with chamfered RoundedBoxGeometry bevels,
  * smooth 20-sided columns, and anti-aliased procedural wood / stone / plaster grain.
@@ -118,6 +174,12 @@ export class CraftModel extends Model {
   override lump(c: T.ColorRepresentation, p: Point, size: Point, r: Point = [0, 0, 0], detail = 0, shade = 0.24) {
     const first = this.positions.length
     super.lump(c, p, size, r, detail, shade)
+    this.mark(first, c, 2)
+  }
+
+  override bead(c: T.ColorRepresentation, p: Point, size: Point, r: Point = [0, 0, 0], detail = 0, shade = 0.14) {
+    const first = this.positions.length
+    super.bead(c, p, size, r, detail, shade)
     this.mark(first, c, 2)
   }
 
@@ -196,52 +258,10 @@ export class CraftModel extends Model {
     this.mark(first, c, rotation instanceof T.Quaternion ? 3 : 2)
   }
 
-  mount(parent: T.Object3D, cast = true) {
-    const material = new T.MeshLambertMaterial({ vertexColors: true })
-    material.onBeforeCompile = (shader) => {
-      shader.vertexShader =
-        'attribute vec3 pieceSpace; attribute float pieceKind; varying float vFinish; varying vec3 vPiece;\n' +
-        shader.vertexShader.replace(
-          '#include <begin_vertex>',
-          '#include <begin_vertex>\nvPiece=pieceSpace;vFinish=pieceKind;',
-        )
-      shader.fragmentShader =
-        craftSurfaceShader +
-        shader.fragmentShader.replace(
-          '#include <color_fragment>',
-          '#include <color_fragment>\n diffuseColor.rgb *= finishTone();',
-        )
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <opaque_fragment>',
-        `vec3 eyeDir = normalize(vViewPosition);
-        vec3 refl = inverseTransformDirection(reflect(-eyeDir, normal),viewMatrix);
-        float edge = 1. - clamp(dot(normal,eyeDir),0.,1.);
-        float gleam = pow(max(0.,dot(refl, normalize(vec3(-.56,.68,.46)))),28.);
-        float skyHue = smoothstep(-.2,.8,refl.y);
-        float energy = clamp(.19 + dot(outgoingLight,vec3(.38,.74,.32)),.22,1.);
-        if(vFinish > 6.5){
-          float horizon = smoothstep(-.15,.11,refl.y);
-          float strip = 1.-smoothstep(.015,.126,abs(refl.y-.23));
-          vec3 sky = mix(vec3(.13,.095,.052),vec3(.48,.68,.87),horizon);
-          vec3 reflection = sky*(.41+.32*skyHue) + vec3(1.,.88,.67)*(.36*strip+gleam*1.4);
-          if(vFinish < 7.5){
-            outgoingLight *= .68 + .34*horizon;
-            outgoingLight += energy*vec3(1.,.68,.31)*reflection*(.53+.44*edge);
-          }else if(vFinish < 8.5){
-            outgoingLight += energy*(.13+.33*edge*edge)*reflection;
-          }else{
-            outgoingLight += energy*(.13+.13*edge)*reflection;
-          }
-        }else if(vFinish > .5 && vFinish < 3.5){
-          outgoingLight += energy*vec3(.052,.034,.021)*(edge*edge*skyHue+.62*gleam);
-        }
-        #include <opaque_fragment>`,
-      )
-    }
-    material.customProgramCacheKey = () => 'craft-surface-v3'
+  mount(parent: T.Object3D, cast = true, doubleSide = false) {
     const kinds = new Float32Array(this.positions.length / 3)
     kinds.set(this.finish)
-    const mesh = this.build(parent, cast, material)
+    const mesh = this.build(parent, cast, getCraftMaterial(doubleSide))
     const coords = new Float32Array(kinds.length * 3)
     coords.set(this.grainCoords)
     this.grainCoords.length = 0

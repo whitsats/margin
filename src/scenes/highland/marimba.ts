@@ -278,7 +278,9 @@ function buildWavePennants(scene: T.Scene, m: CraftModel, shade: ContactShadows,
   fabric.castShadow = fabric.receiveShadow = true
   scene.add(fabric)
 
-  function update(t: number) {
+  const center = new T.Vector3(flags[0].x, flags[0].y, flags[0].z)
+  function update(t: number, eye?: T.Vector3) {
+    if (eye && eye.distanceToSquared(center) > 58 * 58) return
     let n = 0
     for (const f of flags) {
       const wind = 0.5 + 0.5 * Math.sin(t * 0.92 + f.phase)
@@ -587,8 +589,8 @@ export function buildMarimba(scene: T.Scene, colliders: ColliderSet, interaction
     },
   })
 
-  return (dt: number, time: number) => {
-    flutterFlags(time)
+  return (dt: number, time: number, eye?: T.Vector3) => {
+    flutterFlags(time, eye)
     for (let i = queue.length - 1; i >= 0; i--) {
       queue[i].delay -= dt
       if (queue[i].delay <= 0) {

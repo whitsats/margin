@@ -45,8 +45,8 @@ void main() {
     float noise = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715))));
     float a = 6.28318 * noise;
     vec2 dir = vec2(cos(a),sin(a));
-    for(int i=0;i<16;i++) {
-      float t = (float(i)+.65)/16.;
+    for(int i=0;i<12;i++) {
+      float t = (float(i)+.65)/12.;
       vec2 uv = centre + dir*footprint*(.048+.95*t*t);
       // Evaluate at actual pixel centres, avoiding false relief on flat surfaces.
       uv = (floor(uv / pixel)+.5)*pixel;
@@ -60,7 +60,7 @@ void main() {
       occ += facing * max(0.,1.-rr/(range*range));
       dir = mat2(-.73737,.67549,-.67549,-.73737)*dir;
     }
-    occ = min(.86,occ*.233)*(1.-smoothstep(15.,42.,-P.z));
+    occ = min(.86,occ*.31)*(1.-smoothstep(15.,42.,-P.z));
   }
   // Retain only light sources and strong sunlit highlights for a soft shoulder.
   float luma = dot(col,vec3(.26,.62,.12));
@@ -96,19 +96,23 @@ vec3 airLight(vec3 col) {
   float front=max(0.,dot(keyRay,ray));
   float lum=dot(col,vec3(.23,.68,.09));
   float t=conditions.x;
-  vec2 q=cloudPoint(p,keyRay,t);
-  float cover=mass(q,t)+veil.x-.14*keyRay.y;
-  cover-=veil.y*.58*(1.-smoothstep(.08,.56,abs(keyRay.x-.09)))*smoothstep(.022,.105,keyRay.y);
-  float penumbra=smoothstep(.323,.645,cover);
   float exposed=smoothstep(.04,.25,lum)*(1.-smoothstep(44.,115.,dist));
-  // Gentle warm islands of light between the cooler cloud shadows.
-  col*=1.+day*exposed*mix(vec3(.068,.047,.016),vec3(-.245,-.203,-.132),penumbra);
+  if(day>.002 && exposed>.002){
+    vec2 q=cloudPoint(p,keyRay,t);
+    float cover=mass(q,t)+veil.x-.14*keyRay.y;
+    cover-=veil.y*.58*(1.-smoothstep(.08,.56,abs(keyRay.x-.09)))*smoothstep(.022,.105,keyRay.y);
+    float penumbra=smoothstep(.323,.645,cover);
+    // Gentle warm islands of light between the cooler cloud shadows.
+    col*=1.+day*exposed*mix(vec3(.068,.047,.016),vec3(-.245,-.203,-.132),penumbra);
+  }
 
-  float strata=airNoise(vec2(p.x*.036+p.z*.018+t*.012,p.y*.17-.004*t));
-  float wisp=(.54+strata*.65)*(1.-smoothstep(.04,.43,abs(ray.y)));
   float haze=smoothstep(5.,84.,dist)*(1.-smoothstep(105.,165.,dist));
   vec3 scatter=airTint*mix(vec3(.84,.952,1.04),vec3(1.28,1.11,.96),pow(front,6.)*day);
-  col=mix(col,scatter,haze*wisp*(.137+.094*veil.z));
+  if(haze>.001){
+    float strata=airNoise(vec2(p.x*.036+p.z*.018+t*.012,p.y*.17-.004*t));
+    float wisp=(.54+strata*.65)*(1.-smoothstep(.04,.43,abs(ray.y)));
+    col=mix(col,scatter,haze*wisp*(.137+.094*veil.z));
+  }
   float halo=pow(front,14.)*smoothstep(1.8,45.,dist)*(1.-smoothstep(90.,164.,dist));
   return col+scatter*halo*(.057+.113*day*veil.z);
 }
@@ -117,12 +121,13 @@ void main() {
   vec4 centre = texture2D(shadeTex,vUv);
   float occ = centre.a*3.;
   vec3 light = centre.rgb;
+  vec2 dir = vec2(1., 0.);
   for(int i=0;i<6;i++) {
-    float a = float(i)*1.04719755;
-    vec2 d = vec2(cos(a),sin(a))*pixel;
+    vec2 d = dir*pixel;
     vec4 t = texture2D(shadeTex,vUv+2.65*d);
     occ += t.a;
     light += t.rgb + texture2D(shadeTex,vUv+8.*d).rgb;
+    dir = mat2(.5,-.8660254,.8660254,.5)*dir;
   }
   float shade = clamp(occ/9.,0.,.69);
   // Preserve lit paper, flames and emissive windows. Faint cool bounce in shade.

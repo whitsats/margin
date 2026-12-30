@@ -125,7 +125,8 @@ function paperRotor(count: number) {
   const rotors = new T.InstancedMesh(geometry, material, count)
   rotors.name = 'paper-pinwheels'
   rotors.instanceMatrix.setUsage(T.DynamicDrawUsage)
-  rotors.castShadow = rotors.receiveShadow = true
+  rotors.castShadow = false
+  rotors.receiveShadow = true
   return rotors
 }
 

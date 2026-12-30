@@ -20,16 +20,18 @@ export function* buildEdges(
 ) {
   const shade = new ContactShadows()
   const updates: Tick[] = []
+  const clock = { value: 0 }
   for (const kind of stops) {
     const site = new Site(scene, place, kind, ground, interactions, block, shade)
     trail(scene, site)
     yield
     updates.push(builders[kind](site))
     yield
-    if (kind === 'craft') updates.push(yield* margins(scene, site))
+    if (kind === 'craft') updates.push(yield* margins(scene, site, clock))
   }
   shade.mount(scene, 'edge-contact')
   const update: Tick = (dt, t, night, eye) => {
+    clock.value = t
     for (const tick of updates) tick(dt, t, night, eye)
   }
   return update

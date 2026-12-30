@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { bark, brass, oak, pine, Model } from '../../core/model'
+import { bark, brass, oak, pine } from '../../core/model'
 import { CraftModel } from '../../core/surface'
 import { smooth } from '../../core/shapes'
 import type { Site } from './site'
@@ -41,28 +41,54 @@ function tray(site: Site) {
   }
   m.box(oak, [0, 0.585, 0], [1.51, 0.084, 1.05])
   m.box(oak, [0, 0.262, 0], [1.17, 0.06, 0.074])
-  for (const [x, z, r, h] of rocks) {
-    m.lump(0x727f42, [x, top + 0.009, z], [r * 1.14, 0.035, r * 0.876], [0, 0.31, 0], 2)
-    m.lump(0x5e625c, [x, top + h * 0.27, z], [r, h * 0.77, r * 0.77], [0.18, 0.39, -0.17], 1)
-    for (let j = 0; j < 15; j++) {
-      const a = j * 2.4
-      m.lump(
-        j % 3 ? 0x768638 : 0x98a452,
-        [x + 0.94 * r * Math.cos(a), top + 0.018, z + 0.712 * r * Math.sin(a)],
-        [0.026, 0.029, 0.022],
-        [0.28, a, 0.08],
-        1,
+  for (const [idx, [x, z, r, h]] of rocks.entries()) {
+    // Sculpted layered Zen garden stone with secondary shoulder crag & organic moss bed.
+    m.bead(0x69783a, [x, top + 0.006, z], [r * 1.12, 0.026, r * 0.88], [0, 0.31 + idx, 0], 1, 0.12)
+    m.lump(0x5e625c, [x, top + h * 0.34, z], [r * 0.96, h * 0.72, r * 0.76], [0.16, 0.42 + idx * 1.1, -0.14], 2)
+    m.lump(
+      0x6b6f67,
+      [x + r * 0.36 * (idx % 2 ? -1 : 1), top + h * 0.2, z + r * 0.18],
+      [r * 0.56, h * 0.44, r * 0.52],
+      [-0.12, 1.2 + idx, 0.16],
+      2,
+    )
+    for (let j = 0; j < 10; j++) {
+      const a = j * 2.399 + idx
+      const ms = 0.016 + ((j * 7) % 5) * 0.0055
+      m.bead(
+        j % 3 ? 0x738439 : 0x94a24f,
+        [x + (0.76 + (j % 3) * 0.12) * r * Math.cos(a), top + 0.012, z + (0.62 + (j % 2) * 0.14) * r * Math.sin(a)],
+        [ms * 1.2, ms * 0.65, ms],
+        [0.14, a, 0.06],
+        0,
+        0.12,
       )
     }
   }
   m.mount(site.frame)
-  const rake = new Model(true)
+  const rake = new CraftModel({ woods: new Set([oak, pine, bark]), weaves: new Set([0x8b3a24]) })
   rake.box(pine, [0, 0.034, 0], [0.204, 0.023, 0.021])
-  for (let i = -2; i <= 2; i++) rake.rod(oak, [i * 0.042, 0.036, 0], [i * 0.042, -0.003, 0], 0.007, 0.004, 10)
+  for (let i = -2; i <= 2; i++) rake.rod(oak, [i * 0.042, 0.036, 0], [i * 0.042, -0.003, 0], 0.007, 0.0038, 10)
   rake.rod(oak, [0, 0.038, 0], [0, 0.282, 0.36], 0.012, 0.009, 12)
-  for (const t of [0.025, 0.044, 0.79, 0.91])
-    rake.rod(bark, [0, 0.038 + 0.244 * t, 0.36 * t], [0, 0.044 + 0.244 * t, 0.36 * t + 0.009], 0.013)
-  const tool = rake.build(site.frame, false)
+  rake.bead(brass, [0, 0.284, 0.363], [0.01, 0.01, 0.01], undefined, 0, 0.1)
+  // Crossed rattan lashing securing the handle to the rake head.
+  for (const s of [-1, 1]) {
+    rake.curve(
+      0x8b3a24,
+      [
+        [s * 0.024, 0.046, -0.012],
+        [0, 0.052, 0.016],
+        [-s * 0.024, 0.024, 0.012],
+        [0, 0.021, -0.014],
+      ],
+      0.0035,
+      12,
+      true,
+    )
+  }
+  for (const t of [0.04, 0.79, 0.91])
+    rake.rod(bark, [0, 0.038 + 0.244 * t, 0.36 * t], [0, 0.044 + 0.244 * t, 0.36 * t + 0.009], 0.013, 0.013, 10)
+  const tool = rake.mount(site.frame, false)
   tool.name = 'garden-rake'
   return tool
 }

@@ -575,7 +575,7 @@ function start() {
     const width = canvas.clientWidth
     const height = canvas.clientHeight
     if (!width || !height) return
-    const ratio = Math.min(devicePixelRatio, 1.75, Math.sqrt(2600000 / (width * height)))
+    const ratio = Math.min(devicePixelRatio, 1.5, Math.sqrt(2073600 / (width * height)))
     if (viewport.x === width && viewport.y === height && renderer.getPixelRatio() === ratio) return
     viewport.set(width, height)
     fitViewport(camera, width, height, touch)
@@ -656,8 +656,8 @@ function start() {
       changed ||
       clock < movingShadowsUntil ||
       eye.distanceToSquared(shadowAnchor) > 16 ||
-      (state.dynamicShadows && clock - lastShadowTime >= 0.125) ||
-      (flowing && clock - lastShadowTime > 0.18)
+      (state.dynamicShadows && clock - lastShadowTime >= 0.16) ||
+      (flowing && clock - lastShadowTime > 1.5)
     ) {
       lastShadowTime = clock
       renderer.shadowMap.needsUpdate = true

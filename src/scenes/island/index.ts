@@ -113,7 +113,7 @@ function* buildIslandScene(scene: T.Scene): Generator<void, SceneInstance & {
       plants.update(clock, eye)
       landmarks(clock, night)
       coast.update(clock)
-      flutter(clock)
+      flutter(clock, eye)
       swayHammock(dt, clock, night)
       updateBottle(dt)
       openShell(dt)

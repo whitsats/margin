@@ -20,7 +20,7 @@ export function keyContrast(renderer: WebGLRenderer, row: HTMLElement) {
 
   return (now: number, target?: WebGLRenderTarget) => {
     if (!target || row.hidden || touch.matches || pending || now < next) return
-    next = now + 260
+    next = now + 500
     const rect = row.getBoundingClientRect()
     const sx = target.width / innerWidth,
       sy = target.height / innerHeight

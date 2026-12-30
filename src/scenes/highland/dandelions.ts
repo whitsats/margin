@@ -218,9 +218,10 @@ export function buildHighlandDandelions(scene: T.Scene, interactions: Interactio
       },
     })
 
-    return (dt: number, time: number) => {
+    return (dt: number, time: number, eye?: T.Vector3) => {
       const last = elapsed
       elapsed = Math.min(recovery, elapsed + dt)
+      if (last >= recovery && eye && eye.distanceToSquared(point) > 34 * 34) return
       const bend = smooth(0, 0.19, elapsed) * Math.exp(-2.8 * elapsed) * 0.45
       for (let i = 0; i < stalks.length; i++) {
         const s = stalks[i]
@@ -272,8 +273,8 @@ export function buildHighlandDandelions(scene: T.Scene, interactions: Interactio
     }
   })
   leafModel.mount(group, false)
-  const update = (dt: number, time: number) => {
-    for (const animate of patches) animate(dt, time)
+  const update = (dt: number, time: number, eye?: T.Vector3) => {
+    for (const animate of patches) animate(dt, time, eye)
   }
   update(0, 0)
   return update

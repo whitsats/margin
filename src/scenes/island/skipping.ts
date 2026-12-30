@@ -4,6 +4,7 @@ import { Model } from '../../core/model'
 import type { Pastime } from '../../core/scene'
 import { ContactShadows } from '../../core/shade'
 import { random, smooth } from '../../core/shapes'
+import { CraftModel } from '../../core/surface'
 import { seaLevel } from './surf'
 import { ground } from './terrain'
 
@@ -12,10 +13,10 @@ const x = 12,
 export const skippingPoint = new T.Vector3(x, ground(x, z) + 0.25, z)
 
 function flatStones(scene: T.Scene) {
-  const m = new Model(true)
+  const palette = [0x44535b, 0x708983, 0xd4b58b, 0x897970, 0xb7c6bd]
+  const m = new CraftModel({ woods: new Set(), stones: new Set(palette) })
   const shade = new ContactShadows()
   const rand = random(287)
-  const palette = [0x44535b, 0x708983, 0xd4b58b, 0x897970, 0xb7c6bd]
   function pebble(px: number, pz: number, size: number, lift = 0) {
     const y = ground(px, pz)
     m.lump(
@@ -43,7 +44,7 @@ function flatStones(scene: T.Scene) {
   for (let i = 0; i < 19; i++) pebble(x + (rand() - 0.5) * 2.2, z - rand() * 0.65, 0.08 + rand() * 0.12)
   for (let i = 0; i < 5; i++)
     pebble(x + 0.033 * Math.sin(i), z, 0.35 - i * 0.05, 0.08 + 0.157 * i - 0.011 * i * i)
-  m.build(scene).name = 'skipping-stones'
+  m.mount(scene).name = 'skipping-stones'
   shade.mount(scene)
 }
 

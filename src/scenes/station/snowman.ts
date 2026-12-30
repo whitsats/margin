@@ -321,16 +321,13 @@ function addSnowEdges(m: SnowModel, group: T.Group) {
         m.rod(0x855237, stem, side, 0.008, 0.004)
         if (s === 1) continue
         m.at(tip, rnd(), () => {
-          for (const a of [0, 2.2, 4.4]) {
-            m.lump(
-              0xbc3c32,
-              [0.023 * Math.sin(a), -0.015, 0.022 * Math.cos(a)],
-              [0.023, 0.028, 0.022],
-              undefined,
-              2,
-            )
+          for (let k = 0; k < 4; k++) {
+            const a = k * 2.15 + 0.3
+            const pos: Point = [0.015 * Math.sin(a), -0.008 - k * 0.006, 0.015 * Math.cos(a)]
+            m.rod(bark, [0, -0.004, 0], pos, 0.0022, 0.0018, 3)
+            m.bead(k % 2 ? 0xd93824 : 0xb0211c, pos, [0.012, 0.013, 0.012], undefined, 0, 0.14)
           }
-          m.lump(snow, [0, 0.008, 0], [0.043, 0.016, 0.038], undefined, 2)
+          m.bead(snow, [0, 0.009, 0], [0.032, 0.012, 0.028], undefined, 1, 0.08)
         })
       }
     })

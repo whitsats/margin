@@ -43,7 +43,7 @@ export function disposeScene(scene: T.Scene, extras: (T.BufferGeometry | T.Mater
     }
   })
   for (const g of geometries) if (!g.userData?.shared) g.dispose()
-  for (const m of materials) disposeMaterial(m)
+  for (const m of materials) if (!m.userData?.shared) disposeMaterial(m)
   for (const t of textures) if (!t.userData?.shared) t.dispose()
   scene.clear()
   scene.fog = null

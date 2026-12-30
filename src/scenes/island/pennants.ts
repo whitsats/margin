@@ -163,7 +163,9 @@ export function buildPennants(scene: T.Scene, m: CraftModel, shade: ContactShado
   scene.add(fabric)
 
   // The luff stays on its lashings. Move the folds towards the two free tips.
-  function flutter(t: number) {
+  const center = new T.Vector3(flags[1].x, flags[1].y, flags[1].z)
+  function flutter(t: number, eye?: T.Vector3) {
+    if (eye && eye.distanceToSquared(center) > 62 * 62) return
     let n = 0
     for (const f of flags) {
       const wind = 0.5 + 0.5 * Math.sin(t * 0.87 + f.phase)

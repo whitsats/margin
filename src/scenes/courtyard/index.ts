@@ -3,6 +3,7 @@ import * as T from 'three'
 import { createAtmosphere } from '../../core/atmosphere'
 import { ColliderSet } from '../../core/craft'
 import { disposeScene } from '../../core/dispose'
+import { poolPointLights } from '../../core/lightPool'
 import { InteractionList } from '../../core/interact'
 import { eyeHeight, staged, silentAudioFrame, type Action, type SceneDescriptor, type SceneInstance } from '../../core/scene'
 import { feedTrayPos, feedingSpot } from './feeding'
@@ -100,6 +101,7 @@ function* buildCourtyardScene(scene: T.Scene): Generator<void, SceneInstance & {
   const edges = yield* buildEdges(scene, 'courtyard', ground, interactions, (x, z, r) =>
     colliders.circle(x, z, r),
   )
+  const lightPool = poolPointLights(scene, 5)
   for (const [x, z] of arch.pillars) interactions.pillar(x, z, 4.28, 7.58, 0.155)
   for (const [x, z] of arch.lanternPositions) {
     interactions.add({
@@ -214,6 +216,7 @@ function* buildCourtyardScene(scene: T.Scene): Generator<void, SceneInstance & {
       sweep(dt)
       edges(dt, clock, night, eye)
       arch.update(dt, clock, night, lanternsLit)
+      lightPool.update(eye)
       return {
         night,
         dynamicShadows: millDistance < 28,
@@ -227,6 +230,7 @@ function* buildCourtyardScene(scene: T.Scene): Generator<void, SceneInstance & {
       }
     },
     dispose() {
+      lightPool.dispose()
       disposeScene(scene, flora.extras)
     },
   }

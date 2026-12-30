@@ -1,8 +1,9 @@
 import * as T from 'three'
 import type { InteractionList } from '../../core/interact'
-import { Model, brass, oak } from '../../core/model'
+import { brass, oak } from '../../core/model'
 import type { Pastime } from '../../core/scene'
 import { random, smooth } from '../../core/shapes'
+import { CraftModel } from '../../core/surface'
 
 const x = -0.88,
   y = 33.28,
@@ -10,12 +11,16 @@ const x = -0.88,
 export const bottlePoint = new T.Vector3(x, y + 0.2, z)
 
 function bubbleKit(scene: T.Scene) {
-  const m = new Model(true)
+  const m = new CraftModel({
+    woods: new Set([oak]),
+    stones: new Set([0x4f5648]),
+    glaze: new Set([0x289e99, 0x2c989e, 0xe4fffa, 0x183f4a]),
+  })
   m.at([x, y, z], 0, () => {
     m.box(oak, [0, -0.002, 0], [0.47, 0.046, 0.32])
     for (const dx of [-0.16, 0.16]) {
       m.box(0x4f5648, [dx, -0.085, 0], [0.037, 0.184, 0.14])
-      m.tube(brass, [dx, 0.024, 0], 0.013, 0.013, 0.012)
+      m.tube(brass, [dx, 0.024, 0], 0.013, 0.013, 0.012, 12)
     }
     m.lathe(
       0x289e99,
@@ -31,9 +36,10 @@ function bubbleKit(scene: T.Scene) {
         [0.053, 0.263],
         [0.053, 0.2],
       ],
+      32,
     )
-    m.tube(0x183f4a, [0, 0.224, 0], 0.055, 0.055, 0.009)
-    m.tube(0xffeac3, [0, 0.122, 0], 0.094, 0.094, 0.091, 28)
+    m.tube(0x183f4a, [0, 0.224, 0], 0.055, 0.055, 0.009, 24)
+    m.tube(0xffeac3, [0, 0.122, 0], 0.094, 0.094, 0.091, 32)
     for (const h of [0.074, 0.17, 0.275]) {
       const r = h > 0.2 ? 0.072 : 0.095
       m.lathe(
@@ -44,7 +50,7 @@ function bubbleKit(scene: T.Scene) {
           [r, 0.006],
           [r - 0.014, 0.006],
         ],
-        28,
+        32,
       )
     }
     for (const [dx, h, r] of [
@@ -52,18 +58,22 @@ function bubbleKit(scene: T.Scene) {
       [0.024, 0.139, 0.012],
       [0.036, 0.105, 0.01],
     ]) {
-      m.lump(0x2c989e, [dx, h, 0.093 - Math.abs(dx) * 0.13], [r, r, 0.006], undefined, 2)
-      m.lump(
+      m.bead(0x2c989e, [dx, h, 0.093 - Math.abs(dx) * 0.13], [r, r, 0.006], undefined, 1, 0.1)
+      m.bead(
         0xe4fffa,
         [dx - r * 0.35, h + r * 0.36, 0.099 - Math.abs(dx) * 0.13],
         [r * 0.25, r * 0.25, 0.002],
+        undefined,
+        0,
+        0.06,
       )
     }
   })
-  m.build(scene).name = 'bubble-bottle'
-  const stick = new Model(true)
-  stick.rod(0xe97444, [0, -0.061, 0], [0, -0.37, 0], 0.011, 0.016, 10)
-  for (const h of [-0.085, -0.258, -0.275]) stick.tube(brass, [0, h, 0], 0.017, 0.017, 0.012, 12)
+  m.mount(scene).name = 'bubble-bottle'
+  const stick = new CraftModel({ woods: new Set(), glaze: new Set([0xe97444, 0xf89552]) })
+  stick.rod(0xe97444, [0, -0.061, 0], [0, -0.37, 0], 0.011, 0.016, 12)
+  stick.bead(brass, [0, -0.374, 0], [0.016, 0.013, 0.016], undefined, 0, 0.1)
+  for (const h of [-0.085, -0.258, -0.275]) stick.tube(brass, [0, h, 0], 0.017, 0.017, 0.012, 14)
   stick.curve(
     0xf89552,
     Array.from({ length: 24 }, (_, i) => [
@@ -75,7 +85,7 @@ function bubbleKit(scene: T.Scene) {
     48,
     true,
   )
-  const wand = stick.build(scene, false)
+  const wand = stick.mount(scene, false)
   wand.name = 'bubble-wand'
   return wand
 }

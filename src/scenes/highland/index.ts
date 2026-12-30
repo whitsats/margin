@@ -245,15 +245,19 @@ function* buildHighlandScene(scene: T.Scene): Generator<void, SceneInstance & {
       driftBubbles(dt, clock)
       edges(dt, clock, night, eye)
       spin(dt, clock)
-      playMarimba(dt, clock)
-      updateDandelions(dt, clock)
+      playMarimba(dt, clock, eye)
+      updateDandelions(dt, clock, eye)
       swayGrass(dt, clock, eye)
       balloons.update(clock, night)
       eagles.update(clock)
       arch.update(dt, clock, night, beaconLit)
+      const nearMills =
+        (eye.x + 11.5) ** 2 + (eye.z - 4) ** 2 < 2304 ||
+        (eye.x - 17.5) ** 2 + (eye.z + 14) ** 2 < 2304 ||
+        (eye.x + 34) ** 2 + (eye.z + 14) ** 2 < 2304
       return {
         night,
-        dynamicShadows: true,
+        dynamicShadows: nearMills,
         audio: {
           ...silentAudioFrame(night),
           windStrength: 0.65 + 0.25 * Math.sin(clock * 0.2),

@@ -41,7 +41,12 @@ export function buildShelter(site: Site): Tick {
     sea = place === 'island'
   const shade = { island: 0x397879, station: 0x864134, courtyard: 0x5d704e, highland: 0xbf7635 }[place]
   const wood = tea ? 0x653a27 : oak
-  const m = new CraftModel({ woods: new Set([oak, wood, bark, pine]), weaves: new Set([shade, 0xeee3c5]) })
+  const m = new CraftModel({
+    woods: new Set([oak, wood, bark, pine]),
+    stones: new Set([0x605652]),
+    weaves: new Set([shade, 0xeee3c5]),
+    glaze: new Set([0xc8e4f7]),
+  })
   const top = 2.29
   for (const s of [-1, 1]) {
     for (const v of [-0.76, 0.76]) {
@@ -58,16 +63,39 @@ export function buildShelter(site: Site): Tick {
       const u = (i - 4) * 0.421
       const tile = tea ? 0x494847 : winter ? 0x455660 : i % 2 ? 0xeee3c5 : shade
       m.box(tile, [u, 2.674, s * 0.588], [0.426, 0.076, 1.36], [s * 0.495, 0, 0])
-      if (winter) m.box(0xeaf4fa, [u, 2.751, s * 0.596], [0.425, 0.136, 1.39], [s * 0.495, 0, 0])
       if (tea)
         for (let j = -1; j <= 1; j++) {
           const px = u + j * 0.14
           m.rod(0x555653, [px, 3.05, 0], [px, 2.419, s * 1.19], 0.056, 0.064, 9)
         }
-      if (!tea && !winter) m.box(tile, [u, 2.269, s * 1.183], [0.418, 0.184, 0.029])
+      if (!tea && !winter) {
+        m.box(tile, [u, 2.269, s * 1.183], [0.418, 0.184, 0.029])
+        m.bead(brass, [u, 2.34, s * 1.2], [0.015, 0.015, 0.01], undefined, 0, 0.1)
+      }
+    }
+    if (winter) {
+      // Sculpted draped snow blanket over each pitched roof slope + translucent hanging icicles.
+      const snowLight = new T.Color(0xeef6fc),
+        snowShade = new T.Color(0xcbdff2),
+        c = new T.Color()
+      m.patch(20, 9, (u, v) => {
+        const lx = (s > 0 ? 0.5 - u : u - 0.5) * 3.92
+        const lz = s * (0.02 + v * 1.24)
+        const baseY = 3.02 - v * 0.655
+        const fade = Math.sin(u * Math.PI) ** 0.35 * Math.sin(v * Math.PI) ** 0.28
+        const drift = 0.065 + 0.095 * fade + 0.024 * Math.sin(lx * 2.8 + lz * 2.2) + 0.014 * Math.cos(lx * 5.4 - s)
+        const lip = v > 0.88 ? -(v - 0.88) * 0.42 : 0
+        c.copy(snowLight).lerp(snowShade, 0.24 * (1 - fade))
+        return [[lx, baseY + drift + lip, lz], c]
+      })
+      for (let i = -5; i <= 5; i++) {
+        const ilen = 0.12 + 0.13 * ((Math.sin(i * 2.9 + s) + 1) * 0.5)
+        m.rod(0xc8e4f7, [i * 0.34, 2.37, s * 1.22], [i * 0.34, 2.37 - ilen, s * 1.22], 0.015, 0.0025, 6)
+      }
     }
   }
   m.box(wood, [0, 3.005, 0], [3.996, 0.127, 0.164])
+  if (winter) m.rod(0xeef6fc, [-1.96, 3.12, 0], [1.96, 3.12, 0], 0.115, 0.115, 10)
   if (tea)
     for (const s of [-1, 1])
       m.curve(
